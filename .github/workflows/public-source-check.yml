@@ -1,0 +1,15 @@
+name: 源码快照检查
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - run: scripts/check_licenses.sh
+      - run: scripts/prepare_public_source.sh
+      - run: scripts/verify_public_source.sh "artifacts/source-$(git rev-parse HEAD).zip"

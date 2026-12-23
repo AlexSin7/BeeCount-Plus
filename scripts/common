@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+up=$root/upstream/BeeCount
+export FLUTTER_SUPPRESS_ANALYTICS=true
+if [[ -x .tools/flutter/bin/flutter ]]; then export PATH="$root/.tools/flutter/bin:$PATH"; fi
+if [[ -x .tools/gems/bin/pod && -x /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby ]]; then
+  export GEM_HOME="$root/.tools/gems" CP_HOME_DIR="$root/.tools/cocoapods" COCOAPODS_DISABLE_STATS=true
+  export PATH="$GEM_HOME/bin:/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin:$PATH"
+fi
+mkdir -p .run
+fail(){ echo "错误 $*" >&2; exit 1; }
+sha=$(git rev-parse HEAD:upstream/BeeCount)
+if [[ -f .run/current ]]; then sha=$(cat .run/current); fi
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || fail SHA
+app=$root/.run/$sha
+echo "BeeCount $sha" >&2

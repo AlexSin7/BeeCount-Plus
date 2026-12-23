@@ -1,0 +1,11 @@
+name: plugin_adaptive_layout
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.6.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+dependencies:
+  flutter:
+    sdk: flutter

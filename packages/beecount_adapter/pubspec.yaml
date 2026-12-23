@@ -1,0 +1,21 @@
+name: beecount_adapter
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.6.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+dependencies:
+  flutter:
+    sdk: flutter
+  plugin_core:
+    path: ../plugin_core
+  plugin_multi_currency:
+    path: ../plugin_multi_currency
+  plugin_adaptive_layout:
+    path: ../plugin_adaptive_layout
+  shared_preferences: ^2.3.2
+  file_picker: ^8.1.2
+  uuid: ^4.5.1
+  path_provider: ^2.1.4
