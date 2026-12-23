@@ -1,0 +1,3 @@
+[submodule "upstream/BeeCount"]
+	path = upstream/BeeCount
+	url = https://github.com/TNT-Likely/BeeCount.git

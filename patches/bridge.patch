@@ -1,0 +1,367 @@
+diff --git a/lib/main.dart b/lib/main.dart
+index c3a6181b..1b8d5948 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+@@ -158,6 +159,7 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
+   // 执行,失败不致命。
+   unawaited(_runOrphanFileGcOnce(container));
+ 
++  await plus.initializePlus();
+   runApp(ProviderScope(
+     parent: container,
+     child: const MainApp(),
+diff --git a/lib/pages/account/account_detail_page.dart b/lib/pages/account/account_detail_page.dart
+index 965678f2..1d98078b 100644
+--- a/lib/pages/account/account_detail_page.dart
++++ b/lib/pages/account/account_detail_page.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'dart:async';
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+@@ -87,7 +88,7 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage>
+                   body: Column(children: [
+                 BeePageHeader(
+                     title: l.v4AccountDetailTitle,
+-                    leading: const BackButton(),
++                    leading: BackButton(onPressed: plus.DetailBack.of(context)),
+                     actions: [
+                       BeeIconButton(
+                           label: l.commonMore,
+diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
+index 6228e119..14df494c 100644
+--- a/lib/pages/account/accounts_page.dart
++++ b/lib/pages/account/accounts_page.dart
+@@ -1,3 +1,5 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
++import '../transaction/transaction_editor_page.dart';
+ import 'overview/widgets/account_sections.dart';
+ import '../shared/scaffold/widgets/page_scaffold.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+@@ -103,6 +105,43 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+     super.dispose();
+   }
+ 
++  void _groups() => Navigator.push(context, MaterialPageRoute<void>(
++    builder: (_) => Consumer(builder: (context, ref, _) {
++      final accounts = ref.watch(allAccountsStreamProvider).asData?.value ?? <db.Account>[];
++      final stats = ref.watch(allAccountStatsProvider).asData?.value;
++      final rates = ref.watch(effectiveRatesProvider).asData?.value;
++      final base = ref.watch(baseCurrencyProvider);
++      final enabled = ref.watch(accountFeatureEnabledProvider).asData?.value == true;
++      final ledger = ref.watch(currentLedgerProvider).asData?.value;
++      final ids = <String, int>{};
++      for (final a in accounts) {
++        ids.update(a.syncId ?? '', (n) => n + 1, ifAbsent: () => 1);
++      }
++      return plus.GroupsPage(
++        hidden: ref.watch(hideAmountsProvider),
++        accounts: [for (final a in accounts) if (!a.hidden && isTradableType(a.type) && ids[a.syncId] == 1)
++          (id: a.syncId ?? '', code: a.currency, label: a.name,
++            balance: plus.balanceOf(a.currency, stats?[a.id]?.balance))],
++        rates: {if (rates != null) for (final e in rates.entries)
++          e.key: (price: e.value.rate, date: e.value.rateDate),
++          base: (price: '1', date: null)},
++        create: () => _addAccount(context, ref, ref.read(currentLedgerIdProvider)),
++        refresh: () => refreshExchangeRatesFromUi(ref, force: true),
++        open: (link, kind) async {
++          final all = await ref.read(repositoryProvider).getAllAccounts();
++          if (!context.mounted) return;
++          final a = all.singleWhere((a) => a.syncId == link.id);
++          if (a.hidden || !isTradableType(a.type) || a.currency != link.code) throw StateError('account');
++          if (kind != 'detail' && (!enabled || ledger == null || ledger.isShared || ledger.memberCount > 1 ||
++              ref.read(currentLedgerIdProvider) != ledger.id || ref.read(accountFeatureEnabledProvider).asData?.value != true)) {
++            throw StateError('ledger');
++          }
++          await Navigator.push(context, MaterialPageRoute(builder: (_) => kind == 'detail'
++            ? AccountDetailPage(account: a)
++            : TransactionEditorPage(initialKind: kind, initialAccountId: a.id, initialCurrencyCode: a.currency)));
++        });
++    })));
++
+   @override
+   Widget build(BuildContext context) {
+     final l = AppLocalizations.of(context);
+@@ -112,6 +151,9 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+           title: widget.asTab ? l.tabAssets : l.accountsTitle,
+           leading: widget.asTab ? null : const BackButton(),
+           actions: [
++            ValueListenableBuilder(valueListenable: plus.features, builder: (context, f, _) =>
++              f.currency ? BeeIconButton(label: 'BeeCount Plus', icon: const BeeLineIcon('Wallet'),
++                onPressed: _groups) : const SizedBox.shrink()),
+             DecoratedBox(
+                 decoration: BoxDecoration(
+                     shape: BoxShape.circle,
+@@ -129,7 +171,8 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+                 icon: const BeeLineIcon('Ellipsis'),
+                 onPressed: _showAssetMore),
+           ]),
+-      Expanded(child: _buildAccountsBody(context)),
++      Expanded(child: plus.PlusMaster(hint: l.accountsTitle,
++        child: Builder(builder: (context) => _buildAccountsBody(context)))),
+     ]));
+   }
+ }
+diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
+index 927a9bc2..31f48576 100644
+--- a/lib/pages/account/overview/bindings/account_overview.dart
++++ b/lib/pages/account/overview/bindings/account_overview.dart
+@@ -800,6 +800,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+     db.Account account, {
+     bool expandStatement = false,
+   }) {
++    final show = plus.DetailScope.of(context);
++    if (show != null) {
++      show((account.id, expandStatement), AccountDetailPage(account: account, initialExpandStatement: expandStatement));
++      return;
++    }
+     Navigator.of(context).push(
+       MaterialPageRoute(
+         builder: (context) => AccountDetailPage(
+diff --git a/lib/pages/calendar/calendar_page.dart b/lib/pages/calendar/calendar_page.dart
+index a677bfc2..fc00d633 100644
+--- a/lib/pages/calendar/calendar_page.dart
++++ b/lib/pages/calendar/calendar_page.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:flutter/material.dart';
+@@ -43,7 +44,12 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
+                 child: Text(l.calendarToday))
+           ]),
+       Expanded(
+-          child: BeePageBody(eager: true, children: [
++          child: plus.PlusLayout(wide: (context, child) {
++            final items = (child as BeePageBody).children;
++            return plus.AdaptivePair(enabled: true,
++              primary: BeePageBody(eager: true, children: [items.first]),
++              secondary: BeePageBody(eager: true, children: items.skip(1).toList()));
++          }, child: BeePageBody(eager: true, children: [
+         totals.when(
+             skipLoadingOnReload: true,
+             loading: () => const BeeSurface(
+@@ -79,7 +85,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
+               ledgerId: ledgerId,
+               date: _selectedDay!,
+               onAdd: _addTransactionForSelectedDate)
+-      ]))
++      ])))
+     ]));
+   }
+ }
+diff --git a/lib/pages/main/analytics/widgets/analytics_content.dart b/lib/pages/main/analytics/widgets/analytics_content.dart
+index 62a78289..80aa4c6f 100644
+--- a/lib/pages/main/analytics/widgets/analytics_content.dart
++++ b/lib/pages/main/analytics/widgets/analytics_content.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:flutter/material.dart';
+@@ -305,13 +306,16 @@ class AnalyticsContent extends ConsumerWidget {
+                 1,
+                 bounds.maxWidth < 350 ? 12 : 16,
+                 84 + MediaQuery.paddingOf(context).bottom),
+-            child: Column(
++            child: plus.PlusLayout(wide: (context, child) => LayoutBuilder(
++              builder: (context, bounds) => Wrap(spacing: 12, runSpacing: 12,
++                children: [for (final item in children) SizedBox(width: (bounds.maxWidth - 12) / 2, child: item)])),
++              child: Column(
+                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                 children: [
+                   for (var i = 0; i < children.length; i++) ...[
+                     if (i > 0) const SizedBox(height: 12),
+                     children[i]
+                   ]
+-                ])));
++                ]))));
+   }
+ }
+diff --git a/lib/pages/main/home_page.dart b/lib/pages/main/home_page.dart
+index 94ada990..88b21180 100644
+--- a/lib/pages/main/home_page.dart
++++ b/lib/pages/main/home_page.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import '../shared/scaffold/widgets/page_scaffold.dart';
+ import 'package:flutter/foundation.dart' show kDebugMode;
+ import '../../dev/component_gallery/component_gallery_page.dart';
+@@ -285,7 +286,12 @@ class _HomePageState extends ConsumerState<HomePage> {
+     return V4PageScaffold(
+       locallyComposedSkin: true,
+       backgroundColor: Theme.of(context).scaffoldBackgroundColor, // ⭐ 自适应背景色
+-      body: BeeHomeLayout(
++      body: plus.PlusLayout(wide: (context, child) {
++        final home = child as BeeHomeLayout;
++        return plus.AdaptivePair(enabled: true,
++          primary: ListView(controller: home.controller, children: [home.header, home.reminders]),
++          secondary: home.journal);
++      }, child: BeeHomeLayout(
+         controller: _pageScrollController,
+         header: HomeHeaderBinding(
+             jumping: _isJumping,
+@@ -341,7 +347,7 @@ class _HomePageState extends ConsumerState<HomePage> {
+                     message: AppLocalizations.of(context).homeNoRecordsSubtext,
+                   ),
+                 )),
+-      ),
++      )),
+     );
+   }
+ }
+diff --git a/lib/pages/main/mine_page.dart b/lib/pages/main/mine_page.dart
+index 2952a8c9..9c3984ab 100644
+--- a/lib/pages/main/mine_page.dart
++++ b/lib/pages/main/mine_page.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import '../shared/scaffold/widgets/page_scaffold.dart';
+ import 'dart:io' show Platform;
+ import 'package:flutter/material.dart';
+@@ -29,9 +30,19 @@ class MinePage extends ConsumerWidget {
+   const MinePage({super.key});
+   @override
+   Widget build(BuildContext context, WidgetRef ref) {
++    return plus.PlusMaster(hint: AppLocalizations.of(context).commonSettings,
++      child: Consumer(builder: (context, ref, _) => _menu(context, ref)));
++  }
++  Widget _menu(BuildContext context, WidgetRef ref) {
+     final l = AppLocalizations.of(context);
+-    void open(Widget page) => Navigator.of(context)
+-        .push(MaterialPageRoute<void>(builder: (_) => page));
++    void open(Widget page) {
++      final show = plus.DetailScope.of(context);
++      if (show != null && (page is AppearanceSettingsPage || page is plus.PlusSettings || page is AboutPage)) {
++        show(page.runtimeType, plus.SettingsPane(page));
++        return;
++      }
++      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
++    }
+     Widget row(String title, String subtitle, String icon, VoidCallback onTap,
+             {bool highlight = false, Widget? trailing}) =>
+         BeeMenuRow(
+@@ -101,6 +112,8 @@ class MinePage extends ConsumerWidget {
+         backgroundColor: BeeCardTheme.of(context).canvas,
+         body: Column(children: [
+           BeePageHeader(title: l.mineTitle, actions: [
++            BeeIconButton(label: 'BeeCount Plus', icon: const BeeLineIcon('Layers'),
++                onPressed: () => open(const plus.PlusSettings())),
+             BeeIconButton(
+                 label: l.commonSettings,
+                 icon: const BeeLineIcon('Settings2'),
+diff --git a/lib/pages/shared/transactions/bindings/transaction_tile.dart b/lib/pages/shared/transactions/bindings/transaction_tile.dart
+index 8d930d43..f5a33482 100644
+--- a/lib/pages/shared/transactions/bindings/transaction_tile.dart
++++ b/lib/pages/shared/transactions/bindings/transaction_tile.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+@@ -104,6 +105,9 @@ class TransactionTileBinding extends ConsumerWidget {
+         onSelectionChanged: onSelect,
+         onTap: batch
+             ? null
++            : plus.DetailScope.of(context) != null
++                ? () => plus.DetailScope.of(context)!((t.ledgerId, t.id), TransactionDetailPage(
++                    transactionId: t.id, ledgerId: t.ledgerId, allLedgers: allLedgers))
+             : openDetailsOnTap
+                 ? openDetails
+                 : () async {
+diff --git a/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart b/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart
+index a9b6dbe1..dbbbe1f7 100644
+--- a/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart
++++ b/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'dart:io';
+ 
+ import '../../../../utils/account_type_utils.dart';
+@@ -128,7 +129,7 @@ class _TransactionDetailControlsState
+         body: Column(children: [
+       BeePageHeader(
+           title: l.v4TransactionDetailTitle,
+-          leading: const BackButton(),
++          leading: BackButton(onPressed: plus.DetailBack.of(context)),
+           actions: [
+             BeeIconButton(
+                 label: hidden ? l.v4AmountsShow : l.v4AmountsHide,
+diff --git a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
+index 59ca9a31..5fe82dee 100644
+--- a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
++++ b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'dart:async';
+ import 'dart:io';
+ import 'package:intl/intl.dart';
+@@ -1336,7 +1337,13 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+                   ? _buildCurrencySection(context,
+                       compactInline: compactConversion)
+                   : null);
+-          return RecordingFrame(
++          return plus.PlusLayout(editor: true, wide: (context, child) {
++            final frame = child as RecordingFrame;
++            return plus.RecordingPanes(
++              category: frame.category, fit: frame.fitCategory, authors: frame.authors,
++              amount: frame.amount, details: frame.details, keypad: frame.keypad,
++              keyboard: frame.keyboardVisible, actions: frame.actions);
++          }, child: RecordingFrame(
+               amount: amountCard,
+               details: details,
+               category: widget.categorySection ?? const SizedBox.shrink(),
+@@ -1369,7 +1376,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+                       ? l10n.commonSave
+                       : widget.blockedSubmitLabel ??
+                           l10n.v4RecordingSelectCategory,
+-                  onSave: valid ? () => _submit(continueAdding: false) : null));
++                  onSave: valid ? () => _submit(continueAdding: false) : null)));
+         }),
+       ),
+     );
+diff --git a/lib/pages/transaction/search_page.dart b/lib/pages/transaction/search_page.dart
+index db4bd4fe..a2dcfe8c 100644
+--- a/lib/pages/transaction/search_page.dart
++++ b/lib/pages/transaction/search_page.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import '../shared/scaffold/widgets/page_scaffold.dart';
+ import 'dart:async';
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+@@ -366,7 +367,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
+                               ]),
+                             ])),
+                   Expanded(
+-                      child: SearchResults(
++                      child: plus.PlusMaster(hint: l.v4SearchTitle, child: SearchResults(
+                           data: c,
+                           writing: _writing,
+                           onScope: _filters,
+@@ -377,7 +378,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
+                           onRetry: () => setState(() {
+                                 c.dispose();
+                                 _data = null;
+-                              }))),
++                              })))),
+                 ]))));
+   }
+ }
+diff --git a/pubspec.yaml b/pubspec.yaml
+index 4fc07fe1..4864e576 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -7,6 +7,8 @@ environment:
+   sdk: ^3.6.0
+ 
+ dependencies:
++  beecount_adapter:
++    path: ../../packages/beecount_adapter
+   flutter:
+     sdk: flutter
+   flutter_localizations:

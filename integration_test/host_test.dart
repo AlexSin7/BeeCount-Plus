@@ -1,0 +1,269 @@
+import 'package:beecount_adapter/settlement.dart';
+import 'port.dart';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:beecount/cloud/sync_service.dart';
+import 'package:beecount/data/db.dart';
+import 'package:beecount/data/repositories/local/local_repository.dart';
+import 'package:beecount/l10n/app_localizations.dart';
+import 'package:beecount/providers.dart';
+import 'package:beecount/pages/account/accounts_page.dart';
+import 'package:beecount/pages/calendar/calendar_page.dart';
+import 'package:beecount/pages/main/home_page.dart';
+import 'package:beecount/pages/main/analytics_page.dart';
+import 'package:beecount/pages/transaction/search_page.dart';
+import 'package:beecount/pages/transaction/transaction_detail_page.dart';
+import 'package:beecount/pages/transaction/transaction_editor_page.dart';
+import 'package:beecount_ui/beecount_ui.dart';
+import 'package:beecount_adapter/beecount_adapter.dart';
+import 'package:plugin_multi_currency/plugin_multi_currency.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUpAll(() async {
+    final fonts =
+        '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+    for (final font in {
+      'Roboto': 'Roboto-Regular.ttf',
+      'MaterialIcons': 'MaterialIcons-Regular.otf'
+    }.entries) {
+      final loader = FontLoader(font.key);
+      loader.addFont(File('$fonts/${font.value}')
+          .readAsBytes()
+          .then((b) => ByteData.sublistView(b)));
+      await loader.load();
+    }
+  });
+  late BeeDatabase db;
+  late LocalRepository repo;
+  late ProviderContainer scope;
+  late int tx;
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({'auto_sync': false});
+    db = BeeDatabase.forTesting(NativeDatabase.memory());
+    repo = LocalRepository(db);
+    await db.customStatement(
+        "INSERT INTO ledgers(id,name,currency) VALUES(1,'Plus','CNY')");
+    for (final e in {'USD': 1000.0, 'CNY': 10000.0, 'HKD': 5000.0}.entries) {
+      await repo.createAccount(
+          ledgerId: 1,
+          name: 'HSBC ${e.key}',
+          currency: e.key,
+          initialBalance: e.value,
+          syncId: 'test-${e.key}');
+    }
+    tx = await repo.addTransaction(
+        ledgerId: 1,
+        type: 'expense',
+        accountId: 1,
+        amount: 100,
+        currencyCode: 'USD',
+        nativeAmount: 720,
+        happenedAt: DateTime(2026, 12, 23, 12, 30));
+    await repo.upsertAutoRates(
+        base: 'CNY',
+        rateDate: '2026-12-23',
+        rates: {'USD': '7.20', 'HKD': '0.92'},
+        source: 'synthetic',
+        fetchedAt: DateTime.now().toUtc());
+    scope = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      repositoryProvider.overrideWithValue(repo),
+      currentLedgerIdProvider.overrideWith((ref) => 1),
+      syncServiceProvider.overrideWithValue(LocalOnlySyncService())
+    ]);
+  });
+  tearDown(() async {
+    scope.dispose();
+    await db.close();
+    features.value = const Flags();
+  });
+  for (var bits = 0; bits < 4; bits++) {
+    test('原生余额与四种组合 $bits', () async {
+      features.value = Flags.decode(bits);
+      final accounts = await repo.getAllAccounts();
+      expect(accounts.length, 3);
+      final totals = {
+        for (final a in accounts)
+          a.currency:
+              nativeMinor(a.currency, await repo.getAccountBalance(a.id))
+      };
+      expect(totals['USD'], BigInt.from(90000));
+      expect(value(totals, 'CNY', {'CNY': '1', 'HKD': '0.92', 'USD': '7.20'}),
+          BigInt.from(2108000));
+      expect((await db.select(db.transactions).get()).single.nativeAmount, 720);
+    });
+  }
+  final group = Group('test', 'HSBC', '🏦', 'USD', 'CNY', false,
+      {'USD': 'test-USD', 'CNY': 'test-CNY', 'HKD': 'test-HKD'});
+  test('C D H 真库事务中断、重复提交、手续费和历史快照', () async {
+    final rates = {'USD': '7.2', 'CNY': '1', 'HKD': '0.92'};
+    const key = 'c2b990dc-b5b6-4a2c-9286-0999a1561cfa';
+    final post = Settlement(key, group,
+        Quote('USD', 'HKD', '100', '778', 'HKD', '5', false), 'CNY', rates);
+    final port = LocalPort(repo, 1);
+    await db.customStatement(
+        "CREATE TRIGGER fail_leg BEFORE INSERT ON transactions WHEN NEW.type='income' BEGIN SELECT RAISE(ABORT,'synthetic interruption'); END");
+    await expectLater(post.post(port), throwsA(anything));
+    expect((await db.select(db.transactions).get()).length, 1);
+    expect(await repo.getAccountBalance(1), 900);
+    await db.customStatement('DROP TRIGGER fail_leg');
+    expect(await post.post(port), isTrue);
+    expect(await post.post(port), isFalse);
+    expect(await repo.getAccountBalance(1), 800);
+    expect(await repo.getAccountBalance(2), 10000);
+    expect(await repo.getAccountBalance(3), 5773);
+    final entries = await db.select(db.transactions).get();
+    expect(entries.length, 4);
+    expect(entries.where((t) => !t.excludeFromStats).length, 2);
+    rates['USD'] = '7.9';
+    expect(entries.last.nativeAmount, 4.6);
+    expect(entries.last.note, contains('7.780000000000'));
+    await db.customStatement(
+        'DELETE FROM transactions WHERE sync_id=?', [post.legs.last.id]);
+    await expectLater(post.post(port), throwsStateError);
+    expect((await db.select(db.transactions).get()).length, 3);
+  });
+  final pages = <String, Widget Function()>{
+    'home': () => const HomePage(),
+    'search': () => const SearchPage(),
+    'details': () => TransactionDetailPage(transactionId: tx, ledgerId: 1),
+    'entry': () => const TransactionEditorPage(initialKind: 'expense'),
+    'accounts': () => const AccountsPage(),
+    'statistics': () => const AnalyticsPage(),
+    'transfer': () => const TransactionEditorPage(initialKind: 'transfer'),
+    'settings': () => const PlusSettings(),
+    'calendar': () => const CalendarPage(),
+    'exchange': () =>
+        Exchange(group, {'USD': '7.2', 'HKD': '0.92', 'CNY': '1'}),
+    'groups': () => const AccountsPage()
+  };
+  for (final e in pages.entries) {
+    testWidgets(e.key, (t) async {
+      features.value = const Flags(currency: true, layout: true);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1024, 850);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final key = GlobalKey();
+      final dir =
+          await t.runAsync(() => Directory.systemTemp.createTemp('plus-test-'));
+      if (e.key == 'groups') {
+        const channel = MethodChannel('plugins.flutter.io/path_provider');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async => dir!.path);
+        await t.runAsync(() async =>
+            GroupStore(File('${dir!.path}/beecount-plus-v1.json'))
+                .write([], [group]));
+      }
+      try {
+        await t.pumpWidget(UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+                theme: beeTheme(brightness: Brightness.light).copyWith(
+                    textTheme: ThemeData.light()
+                        .textTheme
+                        .apply(fontFamily: 'Roboto')),
+                locale: const Locale('en'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: RepaintBoundary(key: key, child: e.value()))));
+        Future<void> wait() async {
+          for (var i = 0; i < 15; i++) {
+            await t.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)));
+            await t.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await wait();
+        if (e.key == 'groups') {
+          await t.tap(find.byTooltip('BeeCount Plus'));
+          await wait();
+          await t.tap(find.textContaining('HSBC').first);
+          await wait();
+          expect(find.textContaining('21080.00'), findsWidgets);
+        }
+        expect(t.takeException(), isNull);
+        if (const bool.fromEnvironment('PLUS_CAPTURE'))
+          await expectLater(
+              e.key == 'groups' ? find.byType(GroupsPage) : find.byKey(key),
+              matchesGoldenFile('goldens/${e.key}.png'));
+        if (e.key == 'exchange')
+          await t.enterText(find.byType(TextFormField).first, '128.50');
+        final isEditor = e.key == 'entry' || e.key == 'transfer';
+        final amount = find.byKey(const ValueKey('recording-amount'));
+        final note = find.byKey(const ValueKey('recording-note'));
+        if (isEditor) {
+          for (final digit in ['1', '2', '8']) {
+            final button = find.byKey(ValueKey('recording-key-$digit'));
+            await t.ensureVisible(button);
+            await t.tap(button);
+            await t.pump();
+          }
+          await t.ensureVisible(note);
+          await t.enterText(note, 'draft note');
+          FocusManager.instance.primaryFocus?.unfocus();
+          await t.pumpAndSettle();
+        }
+        for (final size in [
+          for (final w in [
+            320,
+            375,
+            390,
+            430,
+            500,
+            600,
+            700,
+            768,
+            820,
+            840,
+            1024,
+            1366,
+            390
+          ])
+            Size(w.toDouble(), 850),
+          const Size(844, 390),
+          const Size(390, 844)
+        ]) {
+          t.view.physicalSize = size;
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 300));
+          expect(t.takeException(), isNull);
+          if (isEditor) {
+            expect(t.widget<Text>(amount).data, contains('128'));
+            if (note.evaluate().isNotEmpty)
+              expect(t.widget<TextField>(note).controller!.text, 'draft note');
+          }
+          if (e.key == 'exchange') expect(find.text('128.50'), findsOneWidget);
+        }
+        if (e.key == 'groups') {
+          await t.ensureVisible(find.byTooltip('USD'));
+          await t.tap(find.byTooltip('USD'));
+          await wait();
+          expect(find.byType(TransactionEditorPage), findsOneWidget);
+          final editor = t.widget<TransactionEditorPage>(
+              find.byType(TransactionEditorPage));
+          expect(editor.initialAccountId, 1);
+          expect(editor.initialCurrencyCode, 'USD');
+        }
+        if (isEditor) {
+          expect(t.widget<Text>(amount).data, contains('128'));
+          expect(t.widget<TextField>(note).controller!.text, 'draft note');
+          expect(
+              (await t.runAsync(() => db.select(db.transactions).get()))!
+                  .length,
+              1);
+        }
+      } finally {
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pump(const Duration(seconds: 5));
+        if (dir != null) await t.runAsync(() => dir.delete(recursive: true));
+      }
+    });
+  }
+}

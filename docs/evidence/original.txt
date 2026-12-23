@@ -1,0 +1,4 @@
+03:48 +3060 ~7 -3: Some tests failed.
+pages/report/annual_report_v4_test.dart: cancelling generation never pops the annual report underneath [E]
+widgets/v4_cloud_configuration_test.dart: BeeCount公开version测试通过MockClient且无认证请求 [E]
+widgets/v4_cloud_configuration_test.dart: 多设备偏好启用时沿用静默自动探针且只请求一次 [E]

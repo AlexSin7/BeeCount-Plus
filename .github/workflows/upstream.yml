@@ -1,0 +1,84 @@
+name: 正式版兼容检查
+on:
+  schedule:
+    - cron: '26 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+          fetch-depth: 0
+      - id: release
+        run: |
+          set -euo pipefail
+          tag=$(scripts/check_upstream.sh)
+          git -C upstream/BeeCount fetch origin "refs/tags/$tag:refs/tags/$tag"
+          target=$(git -C upstream/BeeCount rev-parse "$tag^{commit}")
+          old=$(git rev-parse HEAD:upstream/BeeCount)
+          if [[ $target != "$old" ]]; then
+            if git ls-remote --exit-code --heads origin "refs/heads/update/$tag" > /dev/null; then exit 0; fi
+            git switch -c "update/$tag"
+            git -C upstream/BeeCount diff "$old" "$target" -- pubspec.yaml pubspec.lock lib/data/db.dart > changes.txt
+            scripts/check_upstream_license.sh "$target" 2>&1 | tee report.txt
+            git -C upstream/BeeCount checkout --detach "$target"
+            git add upstream/BeeCount
+            git config user.name github-actions
+            git config user.email github-actions[bot]@users.noreply.github.com
+            git commit -m "chore: 验证官方 $tag"
+            echo "sha=$target" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.release.outputs.tag
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        if: steps.release.outputs.tag
+        with:
+          flutter-version: '3.27.3'
+      - if: steps.release.outputs.tag
+        run: |
+          set -eo pipefail
+          (scripts/bootstrap.sh && scripts/run_tests.sh && scripts/build_android.sh) 2>&1 | tee report.txt
+      - if: always() && steps.release.outputs.tag
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility
+          path: |
+            changes.txt
+            report.txt
+  review:
+    needs: update
+    if: needs.update.outputs.tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.update.outputs.tag }}
+          TARGET: ${{ needs.update.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ $TARGET =~ ^[a-f0-9]{40}$ && $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git switch -c "update/$TAG"
+          git update-index --cacheinfo "160000,$TARGET,upstream/BeeCount"
+          echo "| $TAG | $TARGET | 0.1.0 | 3.27.3 | Android CI 通过，待人工验收 |" >> docs/compatibility.md
+          git add docs/compatibility.md
+          git commit -m 'docs: 记录候选版本检查结果'
+          git push origin "HEAD:refs/heads/update/$TAG"
+          gh pr create --draft --head "update/$TAG" --title "chore: 审核上游 $TAG" --body '请审查依赖变更、数据库迁移和构建报告，另验 iOS。'

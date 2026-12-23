@@ -1,0 +1,34 @@
+# BeeCount Plus 验收报告 · 2026-12-23
+
+**判定为开发预览，未通过生产验收。** 所有账务测试均使用合成数据。未安装、未签名分发、未访问用户账单或生产同步。版本为 BeeCount 4.2.0，SHA `636cc7229b28f808da51fdeb6fe602cc9d1dc9e7`，独立 SDK Flutter 3.27.3 / Dart 3.6.1。Flutter macOS arm64 SDK 归档 SHA-256 `20d1ca79dad65f9f9fcd4c31bdbbbcc2237aa0cd384a83d6dff795d44fe1039a`，与发布清单一致。
+
+## 执行结果
+
+| 检查 | 实测 |
+|---|---|
+| `flutter test --no-pub -r expanded` 原始副本 | 3,060 通过、7 上游跳过、3 失败 |
+| `scripts/run_tests.sh` 集成副本的官方全套 | 3,060 通过、7 上游跳过、3 失败。脚本保留非零状态 |
+| 四个包 `flutter analyze` 及测试 | 均无诊断。adapter 4、adaptive 2、core 4、multi_currency 3，共 13 通过 |
+| 官方与集成 `lib` 对比 | 各 181 条，其中 6 警告、175 提示、0 错误。忽略行号后诊断清单一致 |
+| `scripts/host_tests.sh --dart-define=PLUS_CAPTURE=true` | 16 通过，含四种配置、1 项事务故障、11 项宿主页面模拟及 Golden 比对 |
+| 上游维护 | 4.2.0 检查、隔离 clone、重复 bootstrap、补丁应用/撤销/重应用、无效参数及缺少回滚历史时安全退出均实测。Actions YAML 与 run 块语法检查通过，无远端执行 |
+| Flutter bundle | 生成 kernel_blob.bin，SHA-256 `ef956430be6491658766c521d9ad3ca42f4ab9c23af19f8eb8b71c4b285e1135` |
+| Android | 实际 `flutter build apk --debug --no-pub` 停在 SDK 缺失。系统未找到 Java Runtime，无 APK |
+
+[原版输出摘录](docs/evidence/original.txt) · [集成输出摘录](docs/evidence/release-test.txt) · [诊断哈希](docs/evidence/diagnostics.txt) · [截图回归摘录](docs/evidence/selection.txt) · [阶段记录](docs/PHASES.md)
+
+三个失败是 `test/pages/report/annual_report_v4_test.dart` 取消生成报告，及 `test/widgets/v4_cloud_configuration_test.dart` 公开版本 MockClient 与多设备静默探针。原版年报单独复跑 6 通过、1 失败，出现 SharedPreferences MissingPluginException 和 LoggerService 未清理计时器。云配置两项未完成根因分析。未删除、改写或额外跳过测试。
+
+## 财务和布局证据
+
+A 以 7.20 和 0.92 折算得 CNY 21,800。B 官方内存库支出 USD 100 后得 21,080。C 同库试验端口换汇后为 USD 800、HKD 5,773、CNY 10,000，额外费用折合 4.60，参与统计的记录只有原支出和费用。D 改报价后旧成交 7.78 不变。E/F 验证分组存储、开关和原生记录，未在实际卸载重装环境验证。G 临时目录迁移、改名及错误 ID、汇率缺失、冲突、损坏恢复、重复检查均有覆盖。H 通过 SQLite trigger 使第二笔失败，确认整体回滚，重试成功、重复提交不增加，删除费用后再试被拒绝。未模拟真实进程被杀及云同步中断。
+
+[11 页截图一览](docs/preview.png) 覆盖首页、账单搜索、交易详情、记账、资产、统计、转账、Plus 设置、日历、母账户及换汇。每页 1024×850 捕获，再依次模拟 320、375、390、430、500、600、700、768、820、840、1024、1366、390 宽度及 844×390、390×844。横屏录入溢出修复后回归通过。真实原生编辑器和转账页输入 128 和 draft note 后保留，没有新增交易。换汇试算保留 128.50。独立组件还测了弹窗、键盘、暗色、字体缩放、安全区、前后台切换。以上均为 Flutter Widget 模拟，未验证 Duo 实机或模拟器。
+
+## 侵入指标
+
+1 个桥接补丁，13 个官方文件 +110/-15。四包 lib 共 1,117 行，包含适配层，不含测试。上游子模块无改动。构建副本额外由工具生成 pubspec.lock +28 及 ios/Podfile.lock 26 项校验值替换，合计副本 15 文件 +164/-41。这两份锁变化未纳入桥接。依赖接口有 `allAccountsStreamProvider`、`allAccountStatsProvider`、`effectiveRatesProvider`、`accountFeatureEnabledProvider`、`TransactionEditorPage`、`BeeHomeLayout`、`RecordingFrame`、`BeePageBody` 和两个详情页。组件字段和导航变更维护风险中等，跨币转账和同步语义风险高。官方数据库无迁移改动。
+
+## iOS 构建回读
+
+Xcode 27.3、iOS SDK 27.3、CocoaPods 1.16.2。首次缺 Pods，安装后 Flutter 直接构建报告旧 Pod deployment target。按官方 Runner 的 15.5 参数调用 xcodebuild 成功。一次原目录复建遇到 Finder 文件扩展属性导致 Flutter 内部签名阶段失败，改用独立临时 DerivedData 后执行 `PLUS_OFFLINE=1 scripts/build_ios.sh` 再次成功。生成未签名 arm64 Runner.app，主程序、App.framework、Flutter.framework 均通过 lipo 校验。压缩包 `Runner-unsigned.zip` 已测试可解压，SHA-256 为 `a78a64907d374a7ced7d6d0a3dcc39b172da68ce0f4780e57ac2a873ed27d8f4`。包内仍为官方标识 com.tntlikely.beecount，版本 0.0.1，最低系统 15.5。未制作 IPA，未安装，未做启动验证。Xcode 存在依赖警告，包括 in_app_review 的 PrivacyInfo.xcprivacy 处理规则，分发前需审查。
