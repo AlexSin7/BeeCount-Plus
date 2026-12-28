@@ -6,8 +6,12 @@ class GroupsPage extends StatefulWidget {
   final Future<void> Function(AccountRef, String) open;
   final VoidCallback create, refresh;
   final bool hidden;
+  final BankBatch? batch;
+  final Future<List<AccountRef>> Function()? snapshot;
   const GroupsPage(
       {super.key,
+      this.batch,
+      this.snapshot,
       required this.accounts,
       required this.rates,
       required this.open,
@@ -34,7 +38,11 @@ class _GroupsState extends State<GroupsPage> {
 
   Future<void> run(Future<void> Function() op, {bool initial = false}) async {
     if (busy && !initial) return;
-    busy = true;
+    if (initial) {
+      busy = true;
+    } else {
+      setState(() => busy = true);
+    }
     try {
       await op();
     } catch (_) {
@@ -45,6 +53,58 @@ class _GroupsState extends State<GroupsPage> {
     }
   }
 
+  Future<void> newBank() async {
+    final local = store!;
+    final snapshot = widget.snapshot!;
+    final batch = widget.batch;
+    if (await local.pending.exists()) {
+      final accounts = await snapshot();
+      if (!mounted) return;
+      if (!await confirm(t(
+          '上次创建未完成。核对已创建的账户并恢复分组？未写入时仅清理待办，不创建或删除账户。',
+          'Check the interrupted setup? Recover links or clear an uncommitted request without creating or deleting accounts.',
+          '上次建立未完成。核對並還原群組？未寫入時僅清理待辦。'))) return;
+      groups = await local.reconcile(accounts, discardAbsent: true);
+      assetRevision.value++;
+      return;
+    }
+    if (!mounted) return;
+    final plan = await showDialog<BankPlan>(
+        context: context, builder: (_) => const BankWizard());
+    if (plan == null || !mounted) return;
+    if (batch == null || widget.hidden) return;
+    final lines = plan.rows
+        .map((r) =>
+            '${r.name}  ${decimal(nativeMinor(r.code, r.opening), scale(r.code))}')
+        .join('\n');
+    if (groups.any(
+            (g) => g.name.toLowerCase() == plan.group.name.toLowerCase()) ||
+        widget.accounts.any((a) => plan.rows
+            .any((row) => row.name.toLowerCase() == a.label.toLowerCase()))) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(t(
+              '已存在同名账户，请改用关联已有账户。',
+              'Duplicate name. Link the existing accounts instead.',
+              '已有同名帳戶，請關聯現有帳戶。'))));
+      return;
+    }
+    if (!await confirm(
+            '${t("确认创建以下原生账户？", "Create these accounts?", "確認建立以下原生帳戶？")}\n$lines') ||
+        !mounted) return;
+    try {
+      await local.createBank(groups, plan, batch);
+    } catch (_) {
+      if (!await local.pending.exists() ||
+          unpack(await local.pending.readAsString()).single.id != plan.group.id)
+        rethrow;
+      final result =
+          await local.reconcile(await snapshot(), discardAbsent: true);
+      if (!result.any((g) => g.id == plan.group.id)) rethrow;
+    }
+    groups = await local.read();
+    if (mounted) Navigator.of(context).pop();
+  }
+
   Future<void> save(List<Group> next) async {
     await store!.write(groups, next);
     groups = next;
@@ -53,7 +113,8 @@ class _GroupsState extends State<GroupsPage> {
   Future<bool> confirm(String text) async =>
       await showDialog<bool>(
           context: context,
-          builder: (c) => AlertDialog(content: Text(text), actions: [
+          builder: (c) =>
+              AlertDialog(scrollable: true, content: Text(text), actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(c, false),
                     child: Text(MaterialLocalizations.of(c).cancelButtonLabel)),
@@ -337,6 +398,14 @@ class _GroupsState extends State<GroupsPage> {
                       absorbing: busy,
                       child: ListView(children: [
                         Wrap(children: [
+                          if (widget.batch != null &&
+                              widget.snapshot != null &&
+                              !widget.hidden)
+                            FilledButton(
+                                key: const Key('create-bank'),
+                                onPressed: () => run(newBank),
+                                child: Text(t('新建多币种银行卡',
+                                    'New multi-currency bank', '新增多幣別銀行卡'))),
                           TextButton(
                               onPressed: widget.create,
                               child: Text(
