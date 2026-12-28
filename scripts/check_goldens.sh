@@ -14,6 +14,14 @@ for relative in ['calendar/bindings/calendar_actions.dart','calendar/widgets/cal
     original=file.read_text()
     if 'DateTime.now()' not in original: raise SystemExit('请审核新版本的时间来源 '+relative)
     file.write_text(original.replace('DateTime.now()', 'DateTime(2026,12,23,12,30)'))
+# The account image was recorded on Dec 24 with a Dec 23 debit.
+for relative in ['account/detail/controllers/account_detail_controller.dart',
+                 'account/overview/bindings/account_overview.dart']:
+    file = Path('lib/pages') / relative
+    original = file.read_text()
+    if 'DateTime.now()' not in original:
+        raise SystemExit('请审核账户图表日期来源 ' + relative)
+    file.write_text(original.replace('DateTime.now()', 'DateTime(2026,12,24,12,30)'))
 PY
 export FLUTTER_ROOT="${FLUTTER_ROOT:-$(cd "$(dirname "$(command -v flutter)")/.." && pwd -P)}"
 flutter pub get ${PLUS_OFFLINE:+--offline}
