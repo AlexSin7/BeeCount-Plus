@@ -22,6 +22,22 @@ class CardCharge {
   const CardCharge(this.original, this.base, this.identity, this.name, this.id);
   String label(BuildContext c) =>
       '$name · $base ${tr(c, "结算", "settlement", "結算")}';
+  String preview(
+      BuildContext c, double total, String? rate, bool hidden, bool income) {
+    if (hidden) return '$base ••••';
+    String amount;
+    try {
+      amount = estimate(total, rate);
+    } on FormatException {
+      amount = '';
+    }
+    if (amount.isEmpty) return '$base · ${tr(c, "待确认", "Confirm", "待確認")}';
+    final label = income
+        ? tr(c, '预计入账', 'Credit', '預計入帳')
+        : tr(c, '预计扣款', 'Charge', '預計扣款');
+    return '$label ≈ $base $amount';
+  }
+
   String estimate(double total, String? rate) {
     final n = nativeMinor(original, total);
     final p = price(rate);

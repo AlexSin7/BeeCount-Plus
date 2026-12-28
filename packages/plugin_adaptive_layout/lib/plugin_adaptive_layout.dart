@@ -57,23 +57,30 @@ class AdaptivePair extends StatelessWidget {
 }
 
 class DetailScope extends InheritedWidget {
-  const DetailScope({super.key, required super.child, required this.show});
+  const DetailScope(
+      {super.key, required super.child, required this.show, this.selected});
+  final Object? selected;
+  static Object? selection(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DetailScope>()?.selected;
   final void Function(Object, Widget)? show;
   static void Function(Object, Widget)? of(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<DetailScope>()?.show;
   @override
-  bool updateShouldNotify(DetailScope oldWidget) => oldWidget.show != show;
+  bool updateShouldNotify(DetailScope oldWidget) =>
+      oldWidget.show != show || selected != oldWidget.selected;
 }
 
 class MasterDetail extends StatefulWidget {
   final Widget child, empty;
   final bool enabled;
   final Set<Object>? validSelections;
+  final Object? initialSelection;
   const MasterDetail(
       {super.key,
       required this.child,
       required this.enabled,
       this.validSelections,
+      this.initialSelection,
       required this.empty});
   @override
   State<MasterDetail> createState() => _MasterDetailState();
@@ -106,6 +113,8 @@ class _MasterDetailState extends State<MasterDetail> {
         final wide = widget.enabled &&
             const Breakpoints(medium: 720).resolve(context, bounds) !=
                 WindowClass.compact;
+        final split =
+            widget.validSelections != null && bounds.maxWidth >= 830 ? 39 : 45;
         final onlyDetail = !wide && detail != null;
         return PopScope(
             canPop: detail == null,
@@ -114,16 +123,20 @@ class _MasterDetailState extends State<MasterDetail> {
             },
             child: Row(children: [
               Expanded(
-                  flex: onlyDetail ? 0 : 45,
+                  flex: onlyDetail ? 0 : split,
                   child: Offstage(
                       offstage: onlyDetail,
                       child: SizedBox(
                           width: onlyDetail ? bounds.maxWidth : null,
                           child: DetailScope(
-                              show: wide ? show : null, child: widget.child)))),
+                              selected: wide
+                                  ? (selected ?? widget.initialSelection)
+                                  : null,
+                              show: wide ? show : null,
+                              child: widget.child)))),
               Expanded(
                   flex: wide
-                      ? 55
+                      ? 100 - split
                       : onlyDetail
                           ? 1
                           : 0,

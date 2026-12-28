@@ -322,12 +322,14 @@ void main() {
         expect(find.textContaining('HKD'), findsWidgets);
         final save = find.byKey(const Key('recording-save'));
         await t.ensureVisible(save);
+        expect(find.textContaining('CNY 92.00'), findsNothing);
         await t.tap(save);
         await wait();
         expect(find.byKey(const Key('card-actual')), findsNothing);
         expect(await t.runAsync(() => repo.getAccountBalance(id)), 1000);
         scope.read(hideAmountsProvider.notifier).state = false;
         await wait();
+        expect(find.textContaining('CNY 92.00'), findsOneWidget);
         await t.tap(save);
         await wait();
         final amount = find.byKey(const Key('card-actual'));
@@ -544,6 +546,136 @@ void main() {
       }
     });
   }
+  testWidgets('资产页整组创建与原生事务回滚、币种切换、开关恢复', (t) async {
+    features.value = const Flags(currency: true, layout: true);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(951, 669);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final dir = (await t
+        .runAsync(() => Directory.systemTemp.createTemp('plus-bank-')))!;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => dir.path);
+    final key = GlobalKey();
+    Future<void> wait() async {
+      for (int i = 0; i < 14; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 12)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    try {
+      await t.pumpWidget(UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+              theme: beeTheme(brightness: Brightness.dark).copyWith(
+                  textTheme:
+                      ThemeData.dark().textTheme.apply(fontFamily: 'Review')),
+              locale: const Locale('zh'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: RepaintBoundary(
+                  key: key, child: const AccountsPage(asTab: true)))));
+      await wait();
+      final l = AppLocalizations.of(t.element(find.byType(AccountsPage)));
+      await t.tap(find.byTooltip(l.accountAddTooltip));
+      await wait();
+      await t.tap(find.byKey(const Key('multi-mode')));
+      await wait();
+      final groupPage = t.widget<GroupsPage>(find.byType(GroupsPage));
+      expect(groupPage.batch, isNotNull);
+      final plan =
+          BankPlan('rollback', {'CNY': '10', 'HKD': '20'}, 'CNY', 'HKD');
+      await db.customStatement(
+          "CREATE TRIGGER reject_hkd BEFORE INSERT ON accounts WHEN NEW.currency='HKD' BEGIN SELECT RAISE(ABORT,'injected'); END");
+      await expectLater(groupPage.batch!(plan.rows), throwsA(anything));
+      expect((await repo.getAllAccounts()).length, 3);
+      await db.customStatement('DROP TRIGGER reject_hkd');
+      await t.tap(find.byKey(const Key('create-bank')));
+      await wait();
+      for (final field in {
+        'bank-name': '海湾银行',
+        'opening-CNY': '10000',
+        'opening-HKD': '5000'
+      }.entries) {
+        final f = find.byKey(ValueKey(field.key));
+        await t.enterText(f, field.value);
+        await t.pump();
+      }
+      await t.tap(find.byKey(const Key('bank-commit')));
+      await wait();
+      await t.tap(find
+          .descendant(
+              of: find.byType(AlertDialog), matching: find.byType(TextButton))
+          .last);
+      await wait();
+      for (int i = 0;
+          i < 10 &&
+              (File('${dir.path}/beecount-plus-v1.json.pending').existsSync() ||
+                  !File('${dir.path}/beecount-plus-v1.json').existsSync());
+          i++) {
+        await wait();
+      }
+      expect(File('${dir.path}/beecount-plus-v1.json.pending').existsSync(),
+          isFalse);
+      final after = await repo.getAllAccounts();
+      expect(after.length, 5);
+      expect(after.where((a) => a.name.startsWith('海湾银行')).length, 2);
+      await wait();
+      expect(find.byType(GroupsPage), findsNothing);
+      expect(find.text('海湾银行'), findsOneWidget);
+      expect(find.textContaining('14600.00'), findsWidgets);
+      final totals = await repo.getNetWorthBreakdownByCurrency();
+      expect(totals['CNY']!.netWorth, 20000);
+      expect(totals['HKD']!.netWorth, 10000);
+      expect(totals['USD']!.netWorth, 900);
+      expect(find.byKey(const Key('bank-code-HKD')), findsOneWidget);
+      await t.tap(find.byKey(const Key('bank-code-HKD')));
+      await wait();
+      expect(
+          t
+              .widget<AccountDetailPage>(find.byType(AccountDetailPage))
+              .account
+              .currency,
+          'HKD');
+      expect(
+          t
+              .widget<AccountDetailPage>(find.byType(AccountDetailPage))
+              .account
+              .name,
+          '海湾银行 · HKD');
+      t.view.physicalSize = const Size(390, 844);
+      await wait();
+      t.view.physicalSize = const Size(951, 669);
+      await wait();
+      expect(
+          t
+              .widget<AccountDetailPage>(find.byType(AccountDetailPage))
+              .account
+              .currency,
+          'HKD');
+      if (const bool.fromEnvironment('BANK_CAPTURE'))
+        await expectLater(find.byKey(key), matchesGoldenFile('bank.png'));
+      scope.read(hideAmountsProvider.notifier).state = true;
+      await wait();
+      expect(find.textContaining('14600.00'), findsNothing);
+      features.value = const Flags(layout: true);
+      await wait();
+      expect(find.byKey(const Key('bank-code-HKD')), findsNothing);
+      features.value = const Flags(currency: true, layout: true);
+      await wait();
+      expect(find.byKey(const Key('bank-code-HKD')), findsOneWidget);
+      expect((await t.runAsync(() => repo.getAllAccounts()))!.length, 5);
+      expect((await t.runAsync(() => db.select(db.transactions).get()))!.length,
+          1);
+    } finally {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump(const Duration(seconds: 4));
+      await t.runAsync(() => dir.delete(recursive: true));
+    }
+  });
   final pages = <String, Widget Function()>{
     'home': () => const HomePage(),
     'search': () => const SearchPage(),

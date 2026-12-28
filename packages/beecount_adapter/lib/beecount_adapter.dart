@@ -14,6 +14,8 @@ import 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_core/plugin_core.dart';
 part 'groups.dart';
+part 'bank_setup.dart';
+part 'asset_hub.dart';
 part 'exchange.dart';
 part 'card_payment.dart';
 
@@ -140,12 +142,14 @@ class PlusMaster extends StatelessWidget {
   final Widget? placeholder;
   final bool single;
   final Set<Object>? validSelections;
+  final Object? initialSelection;
   const PlusMaster(
       {super.key,
       required this.child,
       required this.hint,
       this.single = false,
       this.validSelections,
+      this.initialSelection,
       this.placeholder});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -164,6 +168,7 @@ class PlusMaster extends StatelessWidget {
                           child: w)))
               : MasterDetail(
                   validSelections: validSelections,
+                  initialSelection: initialSelection,
                   enabled: true,
                   empty: placeholder ?? Center(child: Text(hint)),
                   child: w!));
@@ -222,17 +227,22 @@ class GroupStore {
         return read();
       });
   Future<void> write(List<Group> old, List<Group> next) => _exclusive(() async {
-        final raw = pack(next);
-        unpack(raw);
-
-        if (pack(await read()) != pack(old)) throw StateError('stale');
-        final temp = File('${file.path}.${const Uuid().v4()}');
-        await temp.writeAsString(raw, flush: true);
-        unpack(await temp.readAsString());
-        if (await file.exists()) await file.copy('${file.path}.previous');
-        await temp.rename(file.path);
-        if (pack(await read()) != raw) throw StateError('verify');
+        if (await pending.exists()) throw StateError('pending operation');
+        await _replace(old, next);
       });
+  Future<void> _replace(List<Group> old, List<Group> next) async {
+    final raw = pack(next);
+    unpack(raw);
+
+    if (pack(await read()) != pack(old)) throw StateError('stale');
+    final temp = File('${file.path}.${const Uuid().v4()}');
+    await temp.writeAsString(raw, flush: true);
+    unpack(await temp.readAsString());
+    if (await file.exists()) await file.copy('${file.path}.previous');
+    await temp.rename(file.path);
+    if (pack(await read()) != raw) throw StateError('verify');
+    assetRevision.value++;
+  }
 }
 
 AccountRef resolve(Iterable<AccountRef> accounts, String id, String code) {

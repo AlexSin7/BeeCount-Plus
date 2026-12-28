@@ -252,16 +252,17 @@ index 965678f2..5f5511d1 100644
                        BeeIconButton(
                            label: l.commonMore,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..c1b205f7 100644
+index 6228e119..cacc8258 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++import '../../data/repositories/local/local_repository.dart';
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
 +import '../transaction/transaction_editor_page.dart';
  import 'overview/widgets/account_sections.dart';
  import '../shared/scaffold/widgets/page_scaffold.dart';
  import 'package:beecount_ui/beecount_ui.dart';
-@@ -103,15 +105,58 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -103,15 +106,88 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
      super.dispose();
    }
  
@@ -277,7 +278,32 @@ index 6228e119..c1b205f7 100644
 +      for (final a in accounts) {
 +        ids.update(a.syncId ?? '', (n) => n + 1, ifAbsent: () => 1);
 +      }
++      final repo = ref.watch(repositoryProvider);
 +      return plus.GroupsPage(
++        snapshot: () async => [for (final a in await repo.getAllAccounts())
++          (id: a.syncId ?? '', code: a.currency, label: a.name, balance: null)],
++        batch: repo is! LocalRepository || !enabled || ledger == null || ledger.isShared || ledger.memberCount != 1 || ledger.type != 'personal' ? null : (rows) async {
++          await repo.db.transaction(() async {
++            final current = await repo.getLedgerById(ledger.id);
++            if (!context.mounted || !plus.features.value.currency || current == null || current.isShared ||
++                current.memberCount != 1 || current.type != 'personal' || current.syncId != ledger.syncId ||
++                ref.read(currentLedgerIdProvider) != ledger.id || ref.read(accountFeatureEnabledProvider).asData?.value != true) {
++              throw StateError('ledger changed');
++            }
++            final all = await repo.getAllAccounts();
++            for (final row in rows) {
++              if (all.any((a) => a.syncId == row.id || a.name.trim().toLowerCase() == row.name.toLowerCase())) throw StateError('duplicate');
++              final id = await repo.createAccount(ledgerId: ledger.id, name: row.name, type: 'bank_card',
++                  currency: row.code, initialBalance: row.opening, syncId: row.id);
++              final added = await repo.getAccount(id);
++              if (added?.syncId != row.id || added?.currency != row.code || added?.initialBalance != row.opening) throw StateError('account mismatch');
++            }
++          });
++          if (context.mounted) {
++            ref.read(statsRefreshProvider.notifier).state++;
++            unawaited(PostProcessor.sync(ref, ledgerId: ledger.id));
++          }
++        },
 +        hidden: ref.watch(hideAmountsProvider),
 +        accounts: [for (final a in accounts) if (!a.hidden && isTradableType(a.type) && ids[a.syncId] == 1)
 +          (id: a.syncId ?? '', code: a.currency, label: a.name,
@@ -307,6 +333,11 @@ index 6228e119..c1b205f7 100644
      final l = AppLocalizations.of(context);
 +    final visible = ref.watch(allAccountsStreamProvider).valueOrNull?.where((a) => !a.hidden &&
 +        (_assetAccountFilter == 'all' || (_assetAccountFilter == 'assets' ? isAssetType(a.type) : isLiabilityType(a.type)))).toList();
++    final all = ref.watch(allAccountsStreamProvider).valueOrNull ?? <db.Account>[];
++    final stats = ref.watch(allAccountStatsProvider).asData?.value;
++    final rates = ref.watch(effectiveRatesProvider).asData?.value;
++    final counts = <String?,int>{};
++    for (final a in all) { counts.update(a.syncId, (n) => n+1, ifAbsent: () => 1); }
 +    final first = visible?.firstOrNull;
      return V4PageScaffold(
          body: Column(children: [
@@ -320,17 +351,33 @@ index 6228e119..c1b205f7 100644
              DecoratedBox(
                  decoration: BoxDecoration(
                      shape: BoxShape.circle,
-@@ -129,7 +174,12 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -122,14 +198,26 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+                 child: BeeIconButton(
+                     label: l.accountAddTooltip,
+                     icon: const BeeLineIcon('Plus'),
+-                    onPressed: () => _addAccount(
+-                        context, ref, ref.read(currentLedgerIdProvider)))),
++                    onPressed: () => plus.chooseAccountMode(context,
++                        () => _addAccount(context, ref, ref.read(currentLedgerIdProvider)), _groups))),
+             BeeIconButton(
+                 label: l.commonSettings,
                  icon: const BeeLineIcon('Ellipsis'),
                  onPressed: _showAssetMore),
            ]),
 -      Expanded(child: _buildAccountsBody(context)),
-+      Expanded(child: plus.PlusMaster(hint: l.accountsTitle,
-+        validSelections: {for (final a in visible ?? <db.Account>[]) (a.id, a.syncId)},
-+        single: first == null,
-+        placeholder: first == null ? null : AccountDetailPage(
-+          key: ValueKey((first.id, first.syncId, first.updatedAt)), account: first, embedded: true),
-+        child: Builder(builder: (context) => _buildAccountsBody(context)))),
++      Expanded(child: plus.AssetHub(
++        accounts: [for (final a in visible ?? <db.Account>[]) if (a.syncId != null && counts[a.syncId] == 1 && isTradableType(a.type))
++          (id: a.syncId!, code: a.currency, label: a.name, balance: plus.balanceOf(a.currency,stats?[a.id]?.balance))],
++        hidden: ref.watch(hideAmountsProvider),
++        prices: {if (rates != null) for (final r in rates.entries) r.key:r.value.rate, ref.watch(baseCurrencyProvider):'1'},
++        detail: (id) => AccountDetailPage(account: all.singleWhere((a) => a.syncId == id),embedded:true),
++        builder:(context,book) => plus.PlusMaster(hint: l.accountsTitle,
++          initialSelection: book.groups.firstOrNull?.id ?? (first?.id, first?.syncId),
++          validSelections: {for (final a in visible ?? <db.Account>[]) (a.id,a.syncId),for(final g in book.groups) g.id},
++          single: first == null,
++          placeholder: book.groups.isNotEmpty ? book.detail(book.groups.first) : first == null ? null : AccountDetailPage(
++            key: ValueKey((first.id,first.syncId,first.updatedAt)),account:first,embedded:true),
++          child: Builder(builder:(context)=>_buildAccountsBody(context))))),
      ]));
    }
  }
@@ -358,11 +405,16 @@ index 40a97e8c..80ae5069 100644
      }
    }
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
-index 927a9bc2..9bf15e74 100644
+index 927a9bc2..998ff1ab 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
 +++ b/lib/pages/account/overview/bindings/account_overview.dart
-@@ -32,7 +32,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
-         final groups = _reorderingGroups ?? _groupAccounts(accounts);
+@@ -29,10 +29,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+     return accountsAsync.when(
+       skipLoadingOnReload: true,
+       data: (accounts) {
+-        final groups = _reorderingGroups ?? _groupAccounts(accounts);
++        final book = plus.AssetBook.of(context);
++        final groups = book.covered.isEmpty ? (_reorderingGroups ?? _groupAccounts(accounts)) : _groupAccounts(accounts.where((a) => !book.covered.contains(a.syncId)).toList());
  
          final topPadding = 8.0.scaled(context, ref);
 -        final bottomPadding = widget.asTab
@@ -370,7 +422,33 @@ index 927a9bc2..9bf15e74 100644
              ? 8.0.scaled(context, ref) +
                  56 +
                  MediaQuery.of(context).padding.bottom +
-@@ -800,6 +800,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -97,6 +98,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+                           .any((a) => !a.hidden && isLiabilityType(a.type))))
+                 BeeSurface(child: BeeStatus(label: l10n.widgetNoAccounts)),
+ 
++              ...book.tiles(context),
+               // 2. 资产账户分组
+               if (_assetAccountFilter != 'liabilities')
+                 ..._buildClassificationSection(
+@@ -339,7 +341,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+                   onPressed: () =>
+                       ref.invalidate(netWorthBreakdownByCurrencyProvider)))),
+       const SizedBox(height: 11),
+-      BeeAssetChartSection<AssetTrendView>(
++      plus.AssetChart(title: l.netWorthTrendTitle, child: BeeAssetChartSection<AssetTrendView>(
+           compact: true,
+           title: view == AssetTrendView.trend
+               ? l.netWorthTrendTitle
+@@ -376,7 +378,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+                       child: Center(
+                           child: CircularProgressIndicator(strokeWidth: 2))),
+                   error: (_, __) =>
+-                      BeeStatus(label: l.commonError, tone: BeeTone.error)))
++                      BeeStatus(label: l.commonError, tone: BeeTone.error))))
+     ]);
+   }
+ 
+@@ -800,6 +802,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
      db.Account account, {
      bool expandStatement = false,
    }) {
@@ -382,6 +460,33 @@ index 927a9bc2..9bf15e74 100644
      Navigator.of(context).push(
        MaterialPageRoute(
          builder: (context) => AccountDetailPage(
+diff --git a/lib/pages/account/overview/widgets/account_sections.dart b/lib/pages/account/overview/widgets/account_sections.dart
+index d7b43a01..03f23da5 100644
+--- a/lib/pages/account/overview/widgets/account_sections.dart
++++ b/lib/pages/account/overview/widgets/account_sections.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import '../../../../utils/format_utils.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+@@ -579,7 +580,7 @@ class AccountCardBinding extends ConsumerWidget {
+           account.note?.isNotEmpty == true)
+         account.note!
+     ].join(' · ');
+-    return BeeCompactAccountRow(
++    return plus.AssetHighlight(id:(account.id,account.syncId),child:BeeCompactAccountRow(
+         name: account.name,
+         subtitle: metadata,
+         amount: balance == null ? '—' : amount(balance),
+@@ -614,7 +615,7 @@ class AccountCardBinding extends ConsumerWidget {
+             creditMissingBillingDay || creditMissingPaymentDueDay,
+         onRestore: onRestore,
+         restoreLabel: l.accountRestore,
+-        includedLabel: l.v4AssetsHiddenIncluded);
++        includedLabel: l.v4AssetsHiddenIncluded));
+   }
+ 
+   Widget _buildValuationStats(
 diff --git a/lib/pages/calendar/calendar_page.dart b/lib/pages/calendar/calendar_page.dart
 index a677bfc2..fc00d633 100644
 --- a/lib/pages/calendar/calendar_page.dart
@@ -895,7 +1000,7 @@ index a9b6dbe1..9073a5ac 100644
        tags: tags,
        tagsLabel: l.transactionReceiptTags,
 diff --git a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
-index 59ca9a31..546e162f 100644
+index 59ca9a31..d1063fff 100644
 --- a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
 +++ b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
 @@ -1,3 +1,4 @@
@@ -927,7 +1032,21 @@ index 59ca9a31..546e162f 100644
        _pickedCurrency =
            picked.toUpperCase() == base ? null : picked.toUpperCase();
        // 换币种后隐含/手改汇率作废,重新带有效汇率
-@@ -763,8 +767,41 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -698,6 +702,13 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+     final preview =
+         (rate != null && rate > 0 && amount.isFinite) ? (amount * rate) : null;
+     final rateMissing = rate == null && !_fetchingRate;
++    if (_charge != null && widget.cardLayout) {
++      return RecordingConversionSummary(key: const ValueKey('recording-conversion'),
++        label: plus.tr(context, '账户 / 账本', 'Card / Ledger', '帳戶 / 帳本'),
++        value: _charge!.preview(context,amount,_rateManuallySet ? _rateStr : ref.watch(effectiveRatesForLedgerProvider).asData?.value[txCurrency]?.rate,
++          ref.watch(hideAmountsProvider), widget.transactionKind == 'income'),
++        isError: rateMissing, onTap: _editRate);
++    }
+ 
+     if (widget.cardLayout) {
+       return RecordingConversionSummary(
+@@ -763,8 +774,41 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
      // v30:折本位币快照。外币且汇率无效 → 阻断(L8)。
      final txCurrency = _txCurrency();
      final ledgerBase = ref.read(currentLedgerCurrencyProvider);
@@ -970,7 +1089,7 @@ index 59ca9a31..546e162f 100644
        nativeAmount = total.abs();
      } else {
        final rate = _currentRate();
-@@ -789,9 +826,10 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -789,9 +833,10 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
      SystemSound.play(SystemSoundType.click);
      try {
        await widget.onSubmit((
@@ -983,7 +1102,7 @@ index 59ca9a31..546e162f 100644
          date: _date,
          accountId: _selectedAccountId,
          tagIds: _selectedTagIds,
-@@ -800,7 +838,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -800,7 +845,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
          excludeFromBudget: (widget.transactionKind == 'expense' ||
                  widget.transactionKind == 'transfer') &&
              _excludeFromBudget,
@@ -992,7 +1111,7 @@ index 59ca9a31..546e162f 100644
          nativeAmount: nativeAmount,
        ));
      } catch (_) {
-@@ -1087,9 +1125,21 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1087,9 +1132,21 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                ledgerId: widget.ledgerId,
                filterCurrency: _txCurrency(),
                pinnedAccountId: widget.initialAccountId,
@@ -1014,7 +1133,7 @@ index 59ca9a31..546e162f 100644
                    _selectedAccountId = id;
                    _selectedAccountCurrency = null;
                  });
-@@ -1262,7 +1312,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1262,7 +1319,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
            account: accountsEnabled
                ? RecordingAccountControl(
                    key: const ValueKey('recording-account'),
@@ -1023,7 +1142,7 @@ index 59ca9a31..546e162f 100644
                    onTap: _pickCardAccount,
                    fontSize: narrow ? 11 : 12,
                    icon: account == null
-@@ -1336,7 +1386,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1336,7 +1393,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                    ? _buildCurrencySection(context,
                        compactInline: compactConversion)
                    : null);
@@ -1039,7 +1158,7 @@ index 59ca9a31..546e162f 100644
                amount: amountCard,
                details: details,
                category: widget.categorySection ?? const SizedBox.shrink(),
-@@ -1369,7 +1426,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1369,7 +1433,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                        ? l10n.commonSave
                        : widget.blockedSubmitLabel ??
                            l10n.v4RecordingSelectCategory,
