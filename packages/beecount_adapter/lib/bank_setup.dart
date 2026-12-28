@@ -83,6 +83,15 @@ extension BankSetup on GroupStore {
 
 // UI factories are supplied by BeeCount so the extension has no host dependency.
 typedef BankFormStyle = ({
+  Widget Function(String, String?, String, VoidCallback?, Widget?, bool) row,
+  Widget Function(String) icon,
+  Widget divider,
+  Widget Function(String, String, VoidCallback?) action,
+  Widget Function(String, bool, ValueChanged<bool>) toggle,
+  Future<String?> Function(
+      BuildContext, String, List<(String, String, String, String)>) sheet,
+  Future<bool> Function(BuildContext, String, String) warn,
+  Widget Function(String, Widget, List<Widget>) manage,
   Widget Function(String title, Widget content, Widget save) page,
   Widget Function(List<Widget> children) section,
   Widget Function(List<Widget> children) body,
@@ -264,37 +273,5 @@ class _BankWizardState extends State<BankWizard> {
     });
     return ui.page(t('新建多币种银行卡', 'New multi-currency bank', '新增多幣別銀行卡'), body,
         ui.save(busy ? null : save));
-  }
-}
-
-Future<void> chooseAccountMode(
-    BuildContext context, VoidCallback native, VoidCallback groups) async {
-  if (!features.value.currency) {
-    native();
-    return;
-  }
-  final choice = await showModalBottomSheet<bool>(
-      context: context,
-      useSafeArea: true,
-      builder: (c) => SafeArea(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-                leading: const Icon(Icons.account_balance_wallet_outlined),
-                title: Text(tr(c, '单币种账户', 'Single-currency account', '單幣別帳戶')),
-                onTap: () => Navigator.pop(c, false)),
-            ListTile(
-                key: const Key('multi-mode'),
-                leading: const Icon(Icons.account_balance_outlined),
-                title: Text(tr(c, '多币种账户', 'Multi-currency account', '多幣別帳戶')),
-                subtitle: Text(tr(c, '新建银行卡或关联已有账户',
-                    'Create a bank or link existing accounts', '新增銀行卡或關聯已有帳戶')),
-                onTap: () => Navigator.pop(c, true))
-          ])));
-  if (context.mounted && choice != null) {
-    if (choice) {
-      groups();
-    } else {
-      native();
-    }
   }
 }

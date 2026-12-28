@@ -32,3 +32,10 @@ A 以 7.20 和 0.92 折算得 CNY 21,800。B 官方内存库支出 USD 100 后�
 ## iOS 构建回读
 
 Xcode 27.3、iOS SDK 27.3、CocoaPods 1.16.2。首次缺 Pods，安装后 Flutter 直接构建报告旧 Pod deployment target。按官方 Runner 的 15.5 参数调用 xcodebuild 成功。一次原目录复建遇到 Finder 文件扩展属性导致 Flutter 内部签名阶段失败，改用独立临时 DerivedData 后执行 `PLUS_OFFLINE=1 scripts/build_ios.sh` 再次成功。生成未签名 arm64 Runner.app，主程序、App.framework、Flutter.framework 均通过 lipo 校验。压缩包 `Runner-unsigned.zip` 已测试可解压，SHA-256 为 `a78a64907d374a7ced7d6d0a3dcc39b172da68ce0f4780e57ac2a873ed27d8f4`。包内仍为官方标识 com.tntlikely.beecount，版本 0.0.1，最低系统 15.5。未制作 IPA，未安装，未做启动验证。Xcode 存在依赖警告，包括 in_app_review 的 PrivacyInfo.xcprivacy 处理规则，分发前需审查。
+
+## 0.1.9 · 2026-12-24
+
+- 在合成内存账本上通过 SettingsPane 打开真实 CategoryManagePage。修复前取消后仍有 BeeDialog，修复后取消保留编辑页及分类，确认后回到管理页，列表与仓储均无目标分类。原生父子分类关联保护及清理测试通过。
+- 四包静态检查与 26 项测试通过。首次组合脚本在新分组的异步读回断言处停止。调整测试等待文件落盘并核验 ID 后，分开重跑宿主 31 项及上游全量。隔离固定日期截图套件 31 项通过。分组新增、取消、超长名称、改名、390/951 宽度切换及账户和流水数量均有断言。见 [窄屏](docs/duo/0.1.9/group-390.png) 和 [宽屏](docs/duo/0.1.9/group-951.png)。
+- 上游集成副本 3060 通过、7 跳过、3 失败。annual_report_v4_test 的取消与 v4_cloud_configuration_test 的公开版本及多设备探针同原基线。四个变更宿主文件单独 dart analyze 无诊断。桥接补丁累计 25 文件 +434/-120，原有 iOS 补丁 2 文件 +145/-5。独立包 lib 顶层 Dart 文件共 2525 行。无数据表、迁移、同步协议变化。未连接生产账本或验证 Duo 真机。
+- iOS 首次构建因 iCloud 移出 Flutter 工具文件而超时。恢复并读回后，在同一隔离副本复用 DerivedData 重跑 Xcode Release 和原打包流程。arm64 检查及 unzip 校验通过。Xcode 提示小组件内部构建号为 1，打包脚本已统一，解压回读主程序和小组件均为 0.1.9 (10)。仍有 in_app_review 隐私清单构建警告，未做商店分发审核。未签名 IPA 的 SHA-256 为 `d0a1d69f9417ed92099816251e341fb35d422eee41eb5c6aab3da2c3c3554de9`。

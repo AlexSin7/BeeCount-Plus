@@ -252,7 +252,7 @@ index 965678f2..5f5511d1 100644
                        BeeIconButton(
                            label: l.commonMore,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..182b8170 100644
+index 6228e119..47cf689d 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
 @@ -1,3 +1,7 @@
@@ -263,7 +263,16 @@ index 6228e119..182b8170 100644
  import 'overview/widgets/account_sections.dart';
  import '../shared/scaffold/widgets/page_scaffold.dart';
  import 'package:beecount_ui/beecount_ui.dart';
-@@ -103,15 +107,122 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -14,7 +18,7 @@ import '../../services/billing/post_processor.dart';
+ import '../../services/currency/rate_math.dart';
+ import '../../data/db.dart' as db;
+ import '../../l10n/app_localizations.dart';
+-import '../../styles/tokens.dart';
++import '../../styles/tokens.dart' hide BeeDivider;
+ import '../../utils/ui_scale_extensions.dart';
+ import '../../utils/account_type_utils.dart';
+ import '../../utils/credit_card_statement.dart';
+@@ -103,15 +107,141 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
      super.dispose();
    }
  
@@ -278,6 +287,14 @@ index 6228e119..182b8170 100644
 +      ])),
 +      section: (children) => BeeSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)),
 +      body: (children) => BeePageBody(eager: true, children: children),
++      row: (title,subtitle,icon,tap,trailing,danger) => BeeMenuRow(title:title,subtitle:subtitle,leading:BeeLineIcon(icon),onTap:tap,trailing:trailing,danger:danger),
++      icon: (code) => BeeLineIcon(code,size:18), divider: const BeeDivider(height:1),
++      toggle: (label,value,change)=>BeeToggleRow(title:label,value:value,onChanged:change),
++      action: (label,icon,tap)=>BeeIconButton(label:label,icon:BeeLineIcon(icon),onPressed:tap),
++      sheet: (c,title,items)=>showBeeSheet<String>(c,title:title,child:Builder(builder:(sheet)=>SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
++        for(final item in items) BeeMenuRow(key:ValueKey(item.$1),title:item.$2,subtitle:item.$3.isEmpty?null:item.$3,leading:BeeLineIcon(item.$4),onTap:()=>Navigator.pop(sheet,item.$1))])))),
++      warn: (context,title,message) => showBeeConfirm(context,title:title,message:message,confirmLabel:l.commonConfirm,cancelLabel:l.commonCancel),
++      manage: (title,content,actions) => V4PageScaffold(body:Column(children:[BeePageHeader(title:title,leading:const BackButton(),actions:actions),Expanded(child:content)])),
 +      menu: (title, subtitle, tap) => BeeMenuRow(title: title, subtitle: subtitle,
 +          leading: const BeeLineIcon('Globe', size: 20), onTap: tap),
 +      bank: BeeMenuRow(title: getAccountTypeLabel(context, 'bank_card'), subtitle: l.accountGroupTradable,
@@ -301,7 +318,18 @@ index 6228e119..182b8170 100644
 +    );
 +  }
 +
-+  void _groups() => Navigator.push(context, MaterialPageRoute<void>(
++  @override
++  Future<void> _chooseAdd() async {
++    final mode = !plus.features.value.currency ? 'single' : await _bankStyle(context).sheet(context, AppLocalizations.of(context).accountAddTooltip,[
++      ('single',plus.tr(context,'单币种账户','Single-currency account','單幣別帳戶'),'','Wallet'),
++      ('bank',plus.tr(context,'新建多币种银行卡','New multi-currency bank','新增多幣別銀行卡'),'','CreditCard'),
++      ('link',plus.tr(context,'关联已有账户','Link existing accounts','關聯現有帳戶'),'','Layers')]);
++    if (!mounted || mode==null) return;
++    if (mode=='single') { await _addAccount(context,ref,ref.read(currentLedgerIdProvider)); }
++    else if(plus.features.value.currency) { _groups(mode); }
++  }
++
++  void _groups([String? action]) => Navigator.push(context, MaterialPageRoute<void>(
 +    builder: (_) => Consumer(builder: (context, ref, _) {
 +      final accounts = ref.watch(allAccountsStreamProvider).asData?.value ?? <db.Account>[];
 +      final stats = ref.watch(allAccountStatsProvider).asData?.value;
@@ -346,7 +374,7 @@ index 6228e119..182b8170 100644
 +        rates: {if (rates != null) for (final e in rates.entries)
 +          e.key: (price: e.value.rate, date: e.value.rateDate),
 +          base: (price: '1', date: null)},
-+        create: () => _addAccount(context, ref, ref.read(currentLedgerIdProvider)),
++        initialAction: action,
 +        refresh: () => refreshExchangeRatesFromUi(ref, force: true),
 +        open: (link, kind) async {
 +          final all = await ref.read(repositoryProvider).getAllAccounts();
@@ -386,14 +414,13 @@ index 6228e119..182b8170 100644
              DecoratedBox(
                  decoration: BoxDecoration(
                      shape: BoxShape.circle,
-@@ -122,14 +233,26 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -122,14 +252,25 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
                  child: BeeIconButton(
                      label: l.accountAddTooltip,
                      icon: const BeeLineIcon('Plus'),
 -                    onPressed: () => _addAccount(
 -                        context, ref, ref.read(currentLedgerIdProvider)))),
-+                    onPressed: () => plus.chooseAccountMode(context,
-+                        () => _addAccount(context, ref, ref.read(currentLedgerIdProvider)), _groups))),
++                    onPressed: _chooseAdd)),
              BeeIconButton(
                  label: l.commonSettings,
                  icon: const BeeLineIcon('Ellipsis'),
@@ -440,10 +467,18 @@ index 40a97e8c..80ae5069 100644
      }
    }
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
-index 927a9bc2..998ff1ab 100644
+index 927a9bc2..feb8a474 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
 +++ b/lib/pages/account/overview/bindings/account_overview.dart
-@@ -29,10 +29,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -1,6 +1,7 @@
+ part of '../../accounts_page.dart';
+ 
+ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
++  Future<void> _chooseAdd();
+   String _assetAccountFilter = 'all';
+   bool _assetOriginalCurrency = false;
+   String? _assetCurrency;
+@@ -29,10 +30,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
      return accountsAsync.when(
        skipLoadingOnReload: true,
        data: (accounts) {
@@ -457,7 +492,7 @@ index 927a9bc2..998ff1ab 100644
              ? 8.0.scaled(context, ref) +
                  56 +
                  MediaQuery.of(context).padding.bottom +
-@@ -97,6 +98,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -97,6 +99,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
                            .any((a) => !a.hidden && isLiabilityType(a.type))))
                  BeeSurface(child: BeeStatus(label: l10n.widgetNoAccounts)),
  
@@ -465,7 +500,16 @@ index 927a9bc2..998ff1ab 100644
                // 2. 资产账户分组
                if (_assetAccountFilter != 'liabilities')
                  ..._buildClassificationSection(
-@@ -339,7 +341,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -287,7 +290,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+                   child: BeeButton(
+                     label: l10n.accountsEmptyAction,
+                     icon: const BeeLineIcon('Plus', size: 18),
+-                    onPressed: () => _addAccount(context, ref, ledgerId),
++                    onPressed: _chooseAdd,
+                   ),
+                 ),
+               ],
+@@ -339,7 +342,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
                    onPressed: () =>
                        ref.invalidate(netWorthBreakdownByCurrencyProvider)))),
        const SizedBox(height: 11),
@@ -474,7 +518,7 @@ index 927a9bc2..998ff1ab 100644
            compact: true,
            title: view == AssetTrendView.trend
                ? l.netWorthTrendTitle
-@@ -376,7 +378,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -376,7 +379,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
                        child: Center(
                            child: CircularProgressIndicator(strokeWidth: 2))),
                    error: (_, __) =>
@@ -483,7 +527,7 @@ index 927a9bc2..998ff1ab 100644
      ]);
    }
  
-@@ -800,6 +802,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -800,6 +803,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
      db.Account account, {
      bool expandStatement = false,
    }) {
@@ -495,6 +539,19 @@ index 927a9bc2..998ff1ab 100644
      Navigator.of(context).push(
        MaterialPageRoute(
          builder: (context) => AccountDetailPage(
+diff --git a/lib/pages/account/overview/bindings/assets_card_actions.dart b/lib/pages/account/overview/bindings/assets_card_actions.dart
+index 61c6c57f..6175e1ce 100644
+--- a/lib/pages/account/overview/bindings/assets_card_actions.dart
++++ b/lib/pages/account/overview/bindings/assets_card_actions.dart
+@@ -48,7 +48,7 @@ extension _AssetsCardActions on _AccountsOverviewBindings {
+             child: Builder(
+                 builder: (sheet) =>
+                     Column(mainAxisSize: MainAxisSize.min, children: [
+-                      BeeMenuRow(
++                      if (!plus.features.value.currency) BeeMenuRow(
+                           title: l.accountAddTooltip,
+                           leading: const BeeLineIcon('Plus'),
+                           onTap: () => next(
 diff --git a/lib/pages/account/overview/widgets/account_sections.dart b/lib/pages/account/overview/widgets/account_sections.dart
 index d7b43a01..03f23da5 100644
 --- a/lib/pages/account/overview/widgets/account_sections.dart
@@ -1365,3 +1422,15 @@ index 4fc07fe1..4864e576 100644
    flutter:
      sdk: flutter
    flutter_localizations:
+diff --git a/packages/beecount_ui/lib/src/dialogs.dart b/packages/beecount_ui/lib/src/dialogs.dart
+index 4834e8ce..a67d8667 100644
+--- a/packages/beecount_ui/lib/src/dialogs.dart
++++ b/packages/beecount_ui/lib/src/dialogs.dart
+@@ -151,6 +151,7 @@ Future<T?> showBeeDialog<T>(BuildContext context,
+   // A previous editor must not regain focus and scroll the host on dismissal.
+   FocusManager.instance.primaryFocus?.unfocus();
+   return showDialog<T>(
++      useRootNavigator: false,
+       context: context,
+       barrierDismissible: dismissible,
+       barrierColor: Colors.black.withValues(alpha: .26),
