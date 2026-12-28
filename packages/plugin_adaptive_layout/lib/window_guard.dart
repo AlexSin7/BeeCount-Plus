@@ -258,10 +258,17 @@ class RouteGuard extends StatelessWidget {
         context.dependOnInheritedWidgetOfExactType<_TabContent>() != null;
     final media = MediaQuery.of(context);
     final gutter = inTab ? 0.0 : space?.gutter ?? 0.0;
+    // Full-screen routes use their own SafeArea, outside TabShell.
+    final top = !inTab && space?.rail != null ? space!.top : media.padding.top;
     return Padding(
         padding: EdgeInsets.only(right: gutter),
         child: MediaQuery(
             data: media.copyWith(
+                padding: media.padding.copyWith(top: top),
+                viewPadding: media.viewPadding.copyWith(
+                    top: !inTab && space?.rail != null
+                        ? top
+                        : media.viewPadding.top),
                 size: Size(media.size.width - gutter, media.size.height)),
             child: child));
   }

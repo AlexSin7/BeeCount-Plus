@@ -1,3 +1,7 @@
+import 'package:beecount/pages/settings/smart_billing_page.dart';
+import 'package:beecount/pages/settings/shortcuts_guide_page.dart';
+import 'package:beecount/pages/settings/automation_page.dart';
+import 'package:beecount/pages/settings/data_management_page.dart';
 import 'dart:io';
 import 'package:beecount/pages/main/mine_page.dart';
 import 'package:beecount/pages/shared/navigation/ledger_tab_bar.dart';
@@ -134,6 +138,34 @@ void duoTests(ProviderContainer Function() getScope) {
         if (const bool.fromEnvironment('DUO_CAPTURE'))
           await expectLater(find.byKey(const Key('duo')),
               matchesGoldenFile('duo-$width.png'));
+        if (width == 951) {
+          for (final (title, kind) in [
+            (l.smartBilling, SmartBillingPage),
+            (l.dataManagement, DataManagementPage),
+            (l.automation, AutomationPage)
+          ]) {
+            await t.tap(find.text(title));
+            await t.pumpAndSettle();
+            expect(t.getTopLeft(find.byType(kind)).dx,
+                greaterThan(t.getCenter(list).dx));
+            expect(find.descendant(of:list,matching:find.text(l.smartBilling)).hitTestable(), findsOneWidget);
+            if (kind == SmartBillingPage) {
+              if (const bool.fromEnvironment('DUO_CAPTURE'))
+                await expectLater(find.byKey(const Key('duo')),
+                    matchesGoldenFile('smart.png'));
+              await t.tap(find.text(l.shortcutsGuide).first);
+              await t.pumpAndSettle();
+              expect(t.getTopLeft(find.byType(ShortcutsGuidePage)).dx,
+                  greaterThan(t.getCenter(list).dx));
+              await t.tap(find.byType(BackButton).last);
+              await t.pumpAndSettle();
+              expect(find.byType(SmartBillingPage), findsOneWidget);
+            }
+            await t.tap(find.byType(BackButton).last);
+            await t.pumpAndSettle();
+            expect(find.byType(PlusSettings), findsOneWidget);
+          }
+        }
         await t.drag(list, const Offset(0, -1500));
         await t.pumpAndSettle();
         expect(find.text(l.mineShareApp).hitTestable(), findsOneWidget);

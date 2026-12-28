@@ -130,6 +130,99 @@ void main() {
     await expectLater(post.post(port), throwsStateError);
     expect((await db.select(db.transactions).get()).length, 3);
   });
+  for (final name in ['assets-empty', 'insights-empty', 'recording']) {
+    testWidgets('展开布局 $name', (t) async {
+      features.value = const Flags(layout: true);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(951, 669);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      await t.runAsync(() async {
+        await db.delete(db.transactions).go();
+        await db.delete(db.accounts).go();
+        if (name == 'recording')
+          for (final label
+              in '餐饮 交通 购物 娱乐 居家 家庭 通讯 水电 住房 医疗 教育 宠物 运动 美容 数码 旅行 烟酒 维修 社交 母婴 学习 汽车 打车 地铁 外卖 物业 停车'
+                  .split(' ')) {
+            await repo.createCategory(name: label, kind: 'expense');
+          }
+      });
+      final theme = beeTheme(brightness: Brightness.dark);
+      final page = switch (name) {
+        'assets-empty' => const AccountsPage(asTab: true),
+        'insights-empty' => const AnalyticsPage(),
+        _ => const TransactionEditorPage(initialKind: 'expense')
+      };
+      final key = GlobalKey();
+      try {
+        await t.pumpWidget(UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+                theme: theme.copyWith(
+                    textTheme: theme.textTheme.apply(fontFamily: 'Review')),
+                locale: const Locale('zh'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: RepaintBoundary(
+                    key: key,
+                    child: MediaQuery(
+                        data: const MediaQueryData(
+                            size: Size(951, 669),
+                            padding: EdgeInsets.only(top: 82, bottom: 34),
+                            viewPadding: EdgeInsets.only(top: 82, bottom: 34)),
+                        child: ProtectedViewport(metrics: const [
+                          951,
+                          669,
+                          0,
+                          84,
+                          82,
+                          867,
+                          10,
+                          951,
+                          114,
+                          -2,
+                          1,
+                          881,
+                          125,
+                          937,
+                          635
+                        ], child: page))))));
+        for (int i = 0; i < 20; i++) {
+          await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(t.takeException(), isNull);
+        if (name == 'assets-empty') {
+          expect(
+              t.getCenter(find.byKey(const ValueKey('accounts-empty-card'))).dx,
+              closeTo(433.5, 2));
+          expect(find.byType(MasterDetail), findsNothing);
+        }
+        if (name == 'insights-empty') {
+          expect(find.byType(InsightColumns), findsOneWidget);
+          expect(find.text('暂无数据'), findsOneWidget);
+        }
+        if (name == 'recording') {
+          final key7 = t.getRect(find.byKey(const ValueKey('recording-key-7')));
+          expect(key7.height, greaterThan(52));
+          expect(
+              t.getRect(find.byKey(const ValueKey('recording-equals'))).top -
+                  t
+                      .getRect(find.byKey(const ValueKey('recording-key-0')))
+                      .bottom,
+              greaterThanOrEqualTo(8));
+          expect(t.getCenter(find.byKey(const ValueKey('recording-amount'))).dy,
+              lessThan(125));
+        }
+        if (const bool.fromEnvironment('DUO_CAPTURE'))
+          await expectLater(find.byKey(key), matchesGoldenFile('$name.png'));
+      } finally {
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pump(const Duration(seconds: 4));
+      }
+    });
+  }
   final pages = <String, Widget Function()>{
     'home': () => const HomePage(),
     'search': () => const SearchPage(),
