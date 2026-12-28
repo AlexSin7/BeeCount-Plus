@@ -94,10 +94,12 @@ jobs:
           export DEVELOPER_DIR="/Applications/Xcode_$XCODE_VERSION.app/Contents/Developer"
           xcodebuild -version
           tools="$RUNNER_TEMP/ios-gems"
-          export GEM_PATH="$tools:$(gem env gempath)"
+          export GEM_HOME="$tools" GEM_PATH="$tools"
           gem install cocoapods --version 1.16.2 --install-dir "$tools" --no-document
           export PATH="$tools/bin:$PATH"
-          test "$(pod --version)" = 1.16.2
+          export COCOAPODS_DISABLE_STATS=true
+          echo "CocoaPods $(pod --version)"
+          test "$(pod --version | tail -1)" = 1.16.2
           python3 -m venv "$RUNNER_TEMP/env"
           source "$RUNNER_TEMP/env/bin/activate"
           python3 -m pip install Pillow==11.3.0
