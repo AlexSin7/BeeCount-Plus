@@ -77,7 +77,8 @@ jobs:
           git config user.email github-actions[bot]@users.noreply.github.com
           git switch -c "update/$TAG"
           git update-index --cacheinfo "160000,$TARGET,upstream/BeeCount"
-          echo "| $TAG | $TARGET | 0.1.0 | 3.27.3 | Android CI 通过，待人工验收 |" >> docs/compatibility.md
+          version=$(head -1 CHANGELOG.md | cut -d" " -f2)
+          echo "| $TAG | $TARGET | $version | 3.27.3 | Android CI 通过，待人工验收 |" >> docs/compatibility.md
           git add docs/compatibility.md
           git commit -m 'docs: 记录候选版本检查结果'
           git push origin "HEAD:refs/heads/update/$TAG"

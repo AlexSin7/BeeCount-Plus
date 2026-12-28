@@ -140,6 +140,8 @@ def snapshot():
                 content = src.read(item)
                 require(REVIEWED_LITERALS.get(path) == digest(content) or not re.search(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----', content), '发现私钥标头 ' + path)
                 if not prefix:
+                    require(not re.search(rb'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|https://[^\s/]+\.workers\.dev/[A-Za-z0-9_-]{43}', content), '疑似发布凭证 ' + path)
+                    require(not re.search(r'(^|/)(\.DS_Store|wrangler\.json|apps\.json|订阅地址\..*|扫码添加\.png)$', path), '发现私有部署文件 ' + path)
                     require(not re.search(rb'/(?:Users|home)/[^/\s]+/', content), '发现本机路径 ' + path)
                 files[path] = (content, item.external_attr or (0o100644 << 16))
     files['SOURCE_REVISION.txt'] = (f'Plus {rev}\nBeeCount {PIN}\n'.encode(), 0o100644 << 16)

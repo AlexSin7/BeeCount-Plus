@@ -18,6 +18,8 @@
 
 ## 获取完整源码
 
+[0.1.9 源码与历史版本索引](docs/RELEASES.md) · [公开发行页](https://github.com/AlexSin7/BeeCount-Plus/releases/tag/v0.1.9)。仅公开源码，个人安装包单独保存。
+
 ```bash
 git clone --recurse-submodules https://github.com/AlexSin7/BeeCount-Plus.git
 cd BeeCount-Plus

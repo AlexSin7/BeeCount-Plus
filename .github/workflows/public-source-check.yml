@@ -13,3 +13,4 @@ jobs:
       - run: scripts/check_licenses.sh
       - run: scripts/prepare_public_source.sh
       - run: scripts/verify_public_source.sh "artifacts/source-$(git rev-parse HEAD).zip"
+      - run: python3 scripts/test_release_check.py
