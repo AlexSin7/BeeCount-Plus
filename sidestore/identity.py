@@ -1,8 +1,11 @@
 import re,sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from local_identity import load_identity
+bundle, name = load_identity()
 from PIL import Image,ImageDraw
 root=Path(sys.argv[1]); version,build=sys.argv[2:]
-old='com.tntlikely.beecount'; new='io.github.xianhengye.ledgerlab'
+old='com.tntlikely.beecount'; new=bundle
 for name in ['ios/Flutter/Release.xcconfig','ios/Runner.xcodeproj/project.pbxproj','ios/Runner/Info.plist','ios/Runner/Runner.entitlements','ios/BeeCountWidgetExtension.entitlements','lib/main.dart','lib/services/platform/app_link_service.dart','packages/flutter_cloud_sync_icloud/ios/Classes/ICloudManager.swift']:
  p=root/name
  s=p.read_text().replace(old,new).replace('APP_DISPLAY_NAME=蜜蜂记账','APP_DISPLAY_NAME=账本实验室').replace('<string>beecount</string>','<string>ledgerlabplus</string>').replace("String scheme = 'beecount'", "String scheme = 'ledgerlabplus'")

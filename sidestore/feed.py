@@ -1,5 +1,8 @@
 import datetime, hashlib, json, os, plistlib, re, secrets, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from local_identity import load_identity
+bundle, name = load_identity()
 
 root=Path(__file__).resolve().parents[1]
 state=Path.home()/'Library/Application Support/LedgerLabFeed'
@@ -10,8 +13,6 @@ if not keyfile.exists():
     with keyfile.open('x') as f:f.write(secrets.token_urlsafe(32))
 key=keyfile.read_text().strip()
 if not re.fullmatch('[A-Za-z0-9_-]{43}',key):raise SystemExit('订阅路径格式错误')
-name='ledgerlab-plus-private'
-bundle='io.github.xianhengye.ledgerlab'
 
 def check(ok,msg):
     if not ok:raise SystemExit(msg)
@@ -52,7 +53,7 @@ def stage(ipa,notes):
     url='BASE/'+ipa.name
     version=dict(version=v,date=dt,size=ipa.stat().st_size,minOSVersion=p['MinimumOSVersion'],downloadURL=url,localizedDescription=notes)
     permissions=dict(entitlements=['com.apple.security.application-groups','com.apple.developer.icloud-container-identifiers','com.apple.developer.icloud-services','com.apple.developer.ubiquity-container-identifiers'],privacy={k:value for k,value in p.items() if k.endswith('UsageDescription')})
-    item=dict(name='账本实验室',bundleIdentifier=bundle,developerName='xianhengye · 非官方测试',iconURL=icon,tintColor='#123534',localizedDescription='基于 BeeCount 的非官方个人测试版。仅用合成账单，请勿连接生产同步。我的 → 图层按钮开启多币种及自适应布局。换汇仅试算。',versions=[version]+versions,version=v,versionDate=dt,versionDescription=notes,downloadURL=url,size=ipa.stat().st_size,appPermissions=permissions)
+    item=dict(name='账本实验室',bundleIdentifier=bundle,developerName='Ledger Lab · 非官方测试',iconURL=icon,tintColor='#123534',localizedDescription='基于 BeeCount 的非官方个人测试版。仅用合成账单，请勿连接生产同步。我的 → 图层按钮开启多币种及自适应布局。换汇仅试算。',versions=[version]+versions,version=v,versionDate=dt,versionDescription=notes,downloadURL=url,size=ipa.stat().st_size,appPermissions=permissions)
     data=dict(name='账本实验室 · 私人测试',identifier=bundle+'.source',sourceURL='BASE/apps.json',iconURL=icon,website='https://github.com/AlexSin7/BeeCount-Plus',apps=[item],news=[])
     meta.write_text(json.dumps(data,ensure_ascii=False,indent=2))
     shutil.copyfile(root/'sidestore/worker.js',folder/'worker.js')

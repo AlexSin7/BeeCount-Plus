@@ -15,3 +15,4 @@ jobs:
       - run: scripts/verify_public_source.sh "artifacts/source-$(git rev-parse HEAD).zip"
       - run: python3 scripts/test_release_check.py
       - run: scripts/test_dev_sync.sh
+      - run: python3 scripts/test_privacy.py

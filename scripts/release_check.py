@@ -1,4 +1,5 @@
 """Read-only checks for the public tag, source archive and private IPA."""
+from local_identity import load_identity
 import argparse
 import hashlib
 import json
@@ -29,6 +30,7 @@ def validate_asset(row, path):
 
 
 def check_ipa(path, version, build):
+    bundle, _ = load_identity()
     with zipfile.ZipFile(path) as z:
         require(z.testzip() is None, '压缩包损坏')
         for name in z.namelist():
@@ -38,7 +40,7 @@ def check_ipa(path, version, build):
         for folder, suffix in [('', ''), ('PlugIns/BeeCountWidgetExtension.appex/', '.BeeCountWidgetExtension')]:
             info = plistlib.loads(z.read('Payload/Runner.app/' + folder + 'Info.plist'))
             require((info['CFBundleIdentifier'], info['CFBundleShortVersionString'], info['CFBundleVersion']) ==
-                    ('io.github.xianhengye.ledgerlab' + suffix, version, str(build)), '应用身份或版本不符')
+                    (bundle + suffix, version, str(build)), '应用身份或版本不符')
 
 
 def main():

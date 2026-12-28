@@ -22,3 +22,9 @@ local.properties
 __pycache__/
 
 .DS_Store
+
+identity.json
+wrangler.json
+apps.json
+*.mobileconfig
+*.p8

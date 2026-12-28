@@ -19,7 +19,8 @@ mkdir scripts
 # 只替换测试副本的目标仓库，实际许可与归档检查另由 CI 运行。
 sed 's|^    "https://github.com/\$repo".*|    "../origin.git") ;;|' "$root/scripts/dev_sync.sh" > scripts/dev_sync.sh
 chmod +x scripts/dev_sync.sh
-cp "$root/scripts/check_dev_history.py" scripts/
+cp "$root/scripts/check_dev_history.py" "$root/scripts/privacy_guard.py" scripts/
+echo __pycache__/ > .gitignore
 for name in check_licenses prepare_public_source; do
   printf '#!/bin/sh\ntest ! -e .git/block-check\n' > "scripts/$name.sh"
   chmod +x "scripts/$name.sh"

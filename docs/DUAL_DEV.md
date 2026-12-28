@@ -11,9 +11,9 @@ git clone --recurse-submodules https://github.com/AlexSin7/BeeCount-Plus.git
 cd BeeCount-Plus
 git config --local pull.ff only
 git config --local push.default simple
-# 下两行限 AlexSin7 本人使用。其他贡献者应配置自己的 GitHub noreply 身份。
-git config --local user.name AlexSin7
-git config --local user.email 29972105+AlexSin7@users.noreply.github.com
+# 确认 gh 当前账号并仅使用公开登录名和 GitHub noreply 地址
+git config --local user.name "$(gh api user --jq .login)"
+git config --local user.email "$(gh api user --jq '.id|tostring')+$(gh api user --jq .login)@users.noreply.github.com"
 scripts/dev_sync.sh status
 scripts/bootstrap.sh
 scripts/check_patches.sh
@@ -41,3 +41,5 @@ scripts/check_patches.sh
 4. 交接时记录分支、完整 SHA、变更、测试及剩余问题。通过 PR 审阅与 CI 后压缩合并到 main。两端在工作区干净时执行 `git switch main` 和 `scripts/dev_sync.sh pull`，再核对 `git rev-parse HEAD origin/main` 两行一致。已合并的任务不继续在旧功能分支上开发。
 
 本机旧 `archive/local-history` 含私人历史，仅限本地。不要将其推送、合入主线或复制到云端。推送代码不触发 IPA 或私人订阅部署，发版另见[发布清单](RELEASES.md)。
+
+合并前检查 GitHub 网页的提交邮箱隐私设置，确认合并作者也使用 noreply。无法确认时停止合并。不要把旧用户名、设备目录、部署标识或私人账户写进脚本和示例。
