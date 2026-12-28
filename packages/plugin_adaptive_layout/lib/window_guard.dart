@@ -41,7 +41,8 @@ EdgeInsets windowInsets(MediaQueryData media, List<double> data) {
 }
 
 class WindowGuard extends StatefulWidget {
-  const WindowGuard({super.key, required this.child});
+  const WindowGuard({super.key, required this.child, required this.adaptive});
+  final bool adaptive;
   final Widget child;
   @override
   State<WindowGuard> createState() => _WindowGuardState();
@@ -96,23 +97,74 @@ class _WindowGuardState extends State<WindowGuard> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!ios) return widget.child;
-    return ProtectedViewport(metrics: data, child: widget.child);
+    return ProtectedViewport(
+        metrics: data, adaptive: widget.adaptive, child: widget.child);
   }
 }
 
 class ProtectedViewport extends StatelessWidget {
   const ProtectedViewport(
-      {super.key, required this.metrics, required this.child});
+      {super.key,
+      required this.metrics,
+      required this.child,
+      this.adaptive = true});
+  final bool adaptive;
   final List<double> metrics;
   final Widget child;
   @override
   Widget build(BuildContext context) {
     final m = MediaQuery.of(context);
-    final safe = windowInsets(m, metrics);
+    final guide = metrics.length >= 11 && metrics[metrics.length - 6] == -2;
+    final data = guide ? metrics.sublist(0, metrics.length - 6) : metrics;
+    final safe = windowInsets(m, data);
+    final w = m.size.width, h = m.size.height;
+    Rect? rail;
+    var contentTop = m.padding.top;
+    double gutter = 0;
+    if (adaptive &&
+        guide &&
+        metrics[metrics.length - 5] == 1 &&
+        (data[0] - w).abs() < 1 &&
+        (data[1] - h).abs() < 1 &&
+        safe.left < w * .15) {
+      final g = Rect.fromLTRB(
+          metrics[metrics.length - 4],
+          metrics[metrics.length - 3],
+          metrics[metrics.length - 2],
+          metrics.last);
+      var start = math.max(g.top, safe.top) + 8;
+      var edge = math.min(w - 64, w - safe.right);
+      var centerTop = 0.0;
+      for (var i = 5; i + 3 < data.length; i += 4) {
+        final r = Rect.fromLTRB(data[i], data[i + 1], data[i + 2], data[i + 3]);
+        if (r.left > w * .65 && r.top < h * .5) {
+          start = math.max(start, r.bottom + 10);
+          edge = math.min(edge, r.left);
+        } else if (r.top < safe.top && r.bottom < h * .4) {
+          centerTop = math.max(centerTop, r.bottom);
+        }
+      }
+      final end = math.min(g.bottom,
+              h - math.max(m.viewPadding.bottom, m.viewInsets.bottom)) -
+          12;
+      final x = g.center.dx - 28;
+      if (g.width >= 55 &&
+          x >= w * .65 &&
+          x >= 326 &&
+          edge - safe.left >= 320 &&
+          end - start >= 270 &&
+          x + 56 <= g.right + 1 &&
+          x >= g.left - 1) {
+        rail = Rect.fromLTWH(x - safe.left, end - math.min(336, end - start),
+            56, math.min(336, end - start));
+        gutter = math.max(w - edge, w - x + 6);
+        contentTop = math.max(centerTop, math.min(12, safe.top));
+      }
+    }
     final consumed = EdgeInsets.only(
         left: safe.left,
-        right: safe.right,
-        top: math.max(0, safe.top - m.padding.top));
+        right: rail == null ? safe.right : 0,
+        top: rail == null ? math.max(0, safe.top - m.padding.top) : 0);
     final adjusted = m
         .removePadding(removeLeft: true, removeRight: true)
         .copyWith(
@@ -122,6 +174,95 @@ class ProtectedViewport extends StatelessWidget {
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Padding(
             padding: consumed,
-            child: ClipRect(child: MediaQuery(data: adjusted, child: child))));
+            child: ClipRect(
+                child: _BarSpace(
+                    rail: rail,
+                    gutter: gutter,
+                    top: contentTop,
+                    child: MediaQuery(data: adjusted, child: child)))));
+  }
+}
+
+// The final six numbers describe UIKit's bar layout guide, in window points.
+class _BarSpace extends InheritedWidget {
+  final Rect? rail;
+  final double top, gutter;
+  const _BarSpace(
+      {required this.rail,
+      required this.top,
+      required this.gutter,
+      required super.child});
+  @override
+  bool updateShouldNotify(_BarSpace old) =>
+      rail != old.rail || top != old.top || gutter != old.gutter;
+}
+
+class TabShell extends StatelessWidget {
+  final bool adaptive;
+  final Widget body;
+  final Widget Function(bool vertical) navigation;
+  final Widget? floatingActionButton;
+  const TabShell(
+      {super.key,
+      required this.adaptive,
+      required this.body,
+      required this.navigation,
+      this.floatingActionButton});
+  @override
+  Widget build(BuildContext context) {
+    final space = context.dependOnInheritedWidgetOfExactType<_BarSpace>();
+    final media = MediaQuery.of(context);
+    final rail = adaptive ? space?.rail : null;
+    final top = rail == null ? media.padding.top : space!.top;
+    return MediaQuery(
+        data: media.copyWith(
+            padding: media.padding.copyWith(top: top),
+            viewPadding: media.viewPadding.copyWith(top: top)),
+        child: Scaffold(
+            extendBody: !adaptive,
+            floatingActionButton: floatingActionButton,
+            bottomNavigationBar: rail == null ? navigation(false) : null,
+            body: Stack(fit: StackFit.expand, children: [
+              Padding(
+                  padding:
+                      EdgeInsets.only(right: rail == null ? 0 : space!.gutter),
+                  child: Builder(builder: (context) {
+                    final data = MediaQuery.of(context);
+                    final width = rail == null
+                        ? media.size.width
+                        : media.size.width - space!.gutter;
+                    return MediaQuery(
+                        data:
+                            data.copyWith(size: Size(width, data.size.height)),
+                        child: _TabContent(child: body));
+                  })),
+              if (rail != null)
+                Positioned.fromRect(rect: rail, child: navigation(true)),
+            ])));
+  }
+}
+
+class _TabContent extends InheritedWidget {
+  const _TabContent({required super.child});
+  @override
+  bool updateShouldNotify(_TabContent oldWidget) => false;
+}
+
+class RouteGuard extends StatelessWidget {
+  final Widget child;
+  const RouteGuard({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final space = context.dependOnInheritedWidgetOfExactType<_BarSpace>();
+    final inTab =
+        context.dependOnInheritedWidgetOfExactType<_TabContent>() != null;
+    final media = MediaQuery.of(context);
+    final gutter = inTab ? 0.0 : space?.gutter ?? 0.0;
+    return Padding(
+        padding: EdgeInsets.only(right: gutter),
+        child: MediaQuery(
+            data: media.copyWith(
+                size: Size(media.size.width - gutter, media.size.height)),
+            child: child));
   }
 }

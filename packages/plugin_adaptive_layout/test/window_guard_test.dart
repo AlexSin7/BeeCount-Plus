@@ -69,4 +69,45 @@ void main() {
       }
     }
   });
+  testWidgets('侧栏仅在启用且系统提供足够空间时出现，切换保留输入', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(457, 678);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    for (final mode in ['bottom', 'right', 'short', 'right', 'disabled']) {
+      final active = mode != 'disabled';
+      await t.pumpWidget(MaterialApp(
+          home: ProtectedViewport(
+              adaptive: active,
+              metrics: [
+                457,
+                678,
+                0,
+                80,
+                0,
+                377,
+                12,
+                457,
+                161,
+                if (mode != 'bottom') ...[
+                  -2,
+                  1,
+                  387,
+                  190,
+                  443,
+                  mode == 'short' ? 320 : 650
+                ]
+              ],
+              child: TabShell(
+                  adaptive: active,
+                  body: const TextField(),
+                  navigation: (side) => SizedBox(
+                      height: 56, child: Text(side ? 'rail' : 'bottom'))))));
+      await t.pump();
+      if (mode == 'bottom') await t.enterText(find.byType(TextField), '128.50');
+      expect(find.text('128.50'), findsOneWidget);
+      expect(find.text(mode == 'right' ? 'rail' : 'bottom'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
+  });
 }

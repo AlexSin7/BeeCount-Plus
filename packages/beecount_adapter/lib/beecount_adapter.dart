@@ -133,7 +133,9 @@ class PlusLayout extends StatelessWidget {
 class PlusMaster extends StatelessWidget {
   final Widget child;
   final String hint;
-  const PlusMaster({super.key, required this.child, required this.hint});
+  final Widget? placeholder;
+  const PlusMaster(
+      {super.key, required this.child, required this.hint, this.placeholder});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
       valueListenable: features,
@@ -141,7 +143,9 @@ class PlusMaster extends StatelessWidget {
       builder: (c, f, w) => !f.layout
           ? w!
           : MasterDetail(
-              enabled: true, empty: Center(child: Text(hint)), child: w!));
+              enabled: true,
+              empty: placeholder ?? Center(child: Text(hint)),
+              child: w!));
 }
 
 class GroupStore {

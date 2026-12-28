@@ -112,7 +112,7 @@ class _MasterDetailState extends State<MasterDetail> {
                   child: Offstage(
                       offstage: !wide && !onlyDetail,
                       child: detail == null
-                          ? widget.empty
+                          ? (wide ? widget.empty : const SizedBox.shrink())
                           : DetailBack(onClose: close, child: detail!)))
             ]));
       });
