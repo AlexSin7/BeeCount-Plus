@@ -1,3 +1,4 @@
+export 'package:plugin_adaptive_layout/window_guard.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';

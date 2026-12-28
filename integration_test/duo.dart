@@ -1,0 +1,101 @@
+import 'dart:io';
+import 'package:beecount/pages/main/mine_page.dart';
+import 'package:beecount/pages/shared/navigation/ledger_tab_bar.dart';
+import 'package:beecount/providers/github_star_provider.dart';
+import 'package:beecount/pages/main/mine/bindings/mine_cloud.dart';
+import 'package:beecount/providers.dart';
+import 'package:beecount/l10n/app_localizations.dart';
+import 'package:beecount_adapter/beecount_adapter.dart';
+import 'package:beecount_ui/beecount_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void duoTests(ProviderContainer Function() getScope) {
+  testWidgets('我的页面避开侧边状态栏和浮动导航，横竖切换后仍可滚到末项', (t) async {
+    final scope = getScope();
+    features.value = const Flags(layout: true);
+    final file = File('/System/Library/Fonts/Supplemental/Arial Unicode.ttf');
+    if (file.existsSync()) {
+      final loader = FontLoader('Review');
+      loader
+          .addFont(Future.value(ByteData.sublistView(file.readAsBytesSync())));
+      await loader.load();
+    }
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final theme = beeTheme(brightness: Brightness.dark);
+    final child = ProviderScope(
+        parent: scope,
+        overrides: [
+          githubStarCountProvider.overrideWith((ref) async => 2500),
+          mineCloudUserProvider.overrideWith((ref) async => null),
+          beecountCloudServerVersionProvider.overrideWith((ref) async => null)
+        ],
+        child: Builder(
+            builder: (c) => Scaffold(
+                extendBody: !features.value.layout,
+                body: const MinePage(),
+                bottomNavigationBar: LedgerTabBar(
+                    currentIndex: 4,
+                    primaryColor: Colors.amber,
+                    isDark: true,
+                    bottomPadding: 34,
+                    l10n: AppLocalizations.of(c)))));
+    try {
+      for (final width in [457, 951, 457]) {
+        final size = Size(width.toDouble(), width == 457 ? 678 : 669);
+        t.view.physicalSize = size;
+        final reserved = Rect.fromLTRB(size.width - 76, 20, size.width, 175);
+        await t.pumpWidget(UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+                theme: theme.copyWith(
+                    textTheme: theme.textTheme.apply(fontFamily: 'Review')),
+                locale: const Locale('zh'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: RepaintBoundary(
+                    key: const Key('duo'),
+                    child: ProtectedViewport(metrics: [
+                      size.width,
+                      size.height,
+                      0,
+                      0,
+                      0,
+                      reserved.left,
+                      reserved.top,
+                      reserved.right,
+                      reserved.bottom
+                    ], child: child)))));
+        await t.pumpAndSettle();
+        final nav = t.getRect(find.byType(LedgerTabBar));
+        final list = find
+            .descendant(
+                of: find.byType(MinePage), matching: find.byType(ListView))
+            .first;
+        expect(t.getRect(list).bottom, lessThanOrEqualTo(nav.top));
+        expect(t.getRect(list).overlaps(reserved), isFalse);
+        final l = AppLocalizations.of(t.element(find.byType(MinePage)));
+        final settings = find.byTooltip(l.commonSettings).first;
+        expect(t.getRect(settings).overlaps(reserved), isFalse);
+        expect(settings.hitTestable(), findsOneWidget);
+        if (const bool.fromEnvironment('DUO_CAPTURE'))
+          await expectLater(find.byKey(const Key('duo')),
+              matchesGoldenFile('duo-$width.png'));
+        await t.drag(list, const Offset(0, -1500));
+        await t.pumpAndSettle();
+        expect(find.text(l.mineShareApp).hitTestable(), findsOneWidget);
+        expect(t.getRect(find.text(l.mineShareApp)).bottom, lessThan(nav.top));
+        await t.drag(list, const Offset(0, 1500));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      }
+    } finally {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump(const Duration(seconds: 4));
+    }
+  });
+}

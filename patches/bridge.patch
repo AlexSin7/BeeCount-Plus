@@ -1,5 +1,34 @@
+diff --git a/lib/app.dart b/lib/app.dart
+index 3adc7979..ef1f1506 100644
+--- a/lib/app.dart
++++ b/lib/app.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'dart:async';
+ import 'dart:convert';
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+@@ -815,8 +816,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
+           SystemNavigator.pop();
+         }
+       },
+-      child: Scaffold(
+-        extendBody: true, // 让页面内容延伸到底部栏后面
++      child: ValueListenableBuilder(valueListenable: plus.features, builder: (context, flags, _) => Scaffold(
++        extendBody: !flags.layout,
+         // IndexedStack 靠 Offstage 藏起非当前页,而 **Offstage 不会停
+         // Ticker** —— 五个页面的 header 皮肤会同时满帧跑,在 ProMotion
+         // 机型上就是 5×120fps 的持续重绘,机器明显发烫。
+@@ -896,7 +897,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
+                 ),
+               )
+             : null,
+-      ),
++      )),
+     );
+   }
+ }
 diff --git a/lib/main.dart b/lib/main.dart
-index c3a6181b..1b8d5948 100644
+index c3a6181b..79590b03 100644
 --- a/lib/main.dart
 +++ b/lib/main.dart
 @@ -1,3 +1,4 @@
@@ -15,6 +44,15 @@ index c3a6181b..1b8d5948 100644
    runApp(ProviderScope(
      parent: container,
      child: const MainApp(),
+@@ -550,7 +552,7 @@ class MainApp extends ConsumerWidget {
+           return BeeSystemBars(
+               child: Stack(
+             children: [
+-              PremiumSkinCanvas(child: child ?? const SizedBox.shrink()),
++              PremiumSkinCanvas(child: plus.WindowGuard(child: child ?? const SizedBox.shrink())),
+               if (showPrivacy)
+                 Positioned.fill(
+                   child: BackdropFilter(
 diff --git a/lib/pages/account/account_detail_page.dart b/lib/pages/account/account_detail_page.dart
 index 965678f2..1d98078b 100644
 --- a/lib/pages/account/account_detail_page.dart

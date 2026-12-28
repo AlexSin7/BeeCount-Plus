@@ -1,3 +1,4 @@
+import 'duo.dart';
 import 'package:beecount_adapter/settlement.dart';
 import 'port.dart';
 import 'dart:io';
@@ -42,6 +43,7 @@ void main() {
   late LocalRepository repo;
   late ProviderContainer scope;
   late int tx;
+  duoTests(() => scope);
   setUp(() async {
     SharedPreferences.setMockInitialValues({'auto_sync': false});
     db = BeeDatabase.forTesting(NativeDatabase.memory());
