@@ -4,7 +4,8 @@ class GroupsPage extends StatefulWidget {
   final List<AccountRef> accounts;
   final Map<String, Rate> rates;
   final Future<void> Function(AccountRef, String) open;
-  final VoidCallback create, refresh;
+  final VoidCallback refresh;
+  final String? initialAction;
   final bool hidden;
   final BankBatch? batch;
   final BankFormStyle Function(BuildContext) style;
@@ -17,7 +18,7 @@ class GroupsPage extends StatefulWidget {
       required this.accounts,
       required this.rates,
       required this.open,
-      required this.create,
+      this.initialAction,
       required this.refresh,
       required this.hidden});
   @override
@@ -35,7 +36,26 @@ class _GroupsState extends State<GroupsPage> {
     run(() async {
       store = await GroupStore.open();
       groups = await store!.read();
-    }, initial: true);
+    }, initial: true)
+        .then((_) {
+      if (!mounted || broken || widget.initialAction == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        if (widget.initialAction == 'bank' &&
+            (widget.batch == null ||
+                widget.hidden ||
+                widget.snapshot == null)) {
+          await confirm(t(
+              '请先启用账户、显示金额并切换至个人账本。',
+              'Enable accounts, show balances and select a personal ledger.',
+              '請先啟用帳戶、顯示金額並切換至個人帳本。'));
+        } else {
+          await run(widget.initialAction == 'bank' ? newBank : () => edit());
+        }
+        if (mounted && ModalRoute.of(context)?.isCurrent == true)
+          Navigator.pop(context);
+      });
+    });
   }
 
   Future<void> run(Future<void> Function() op, {bool initial = false}) async {
@@ -95,7 +115,6 @@ class _GroupsState extends State<GroupsPage> {
       if (!result.any((g) => g.id == plan.group.id)) rethrow;
     }
     groups = await local.read();
-    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> save(List<Group> next) async {
@@ -103,19 +122,8 @@ class _GroupsState extends State<GroupsPage> {
     groups = next;
   }
 
-  Future<bool> confirm(String text) async =>
-      await showDialog<bool>(
-          context: context,
-          builder: (c) =>
-              AlertDialog(scrollable: true, content: Text(text), actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(c, false),
-                    child: Text(MaterialLocalizations.of(c).cancelButtonLabel)),
-                TextButton(
-                    onPressed: () => Navigator.pop(c, true),
-                    child: Text(MaterialLocalizations.of(c).okButtonLabel))
-              ])) ??
-      false;
+  Future<bool> confirm(String text) =>
+      widget.style(context).warn(context, t('确认', 'Confirm', '確認'), text);
   Future<void> backup() async {
     if (!await confirm(t(
         '文件含账户名称及标识，未加密。请保存到可信位置。',
@@ -154,134 +162,32 @@ class _GroupsState extends State<GroupsPage> {
         .where((v) => v.id != g?.id)
         .expand((v) => v.links.values)
         .toSet();
-    final counts = <String, int>{};
-    for (final a in widget.accounts) {
-      counts.update(a.id, (n) => n + 1, ifAbsent: () => 1);
-    }
     final choices = widget.accounts
         .where((a) =>
             !used.contains(a.id) &&
             digits.containsKey(a.code) &&
             a.id.isNotEmpty &&
-            counts[a.id] == 1)
+            widget.accounts.where((b) => b.id == a.id).length == 1)
         .toList();
-    final links = <String, String>{...?g?.links};
-    var name = g?.name ?? '',
-        icon = g?.icon ?? '🏦',
-        hide = g?.hideZero ?? false,
-        record = g?.record ?? '',
-        display = g?.display ?? '';
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => StatefulBuilder(builder: (c, change) {
-              Widget select(
-                      String label, String current, ValueChanged<String> fn) =>
-                  DropdownButtonFormField<String>(
-                      decoration: InputDecoration(labelText: label),
-                      value: links.containsKey(current) ? current : null,
-                      items: [
-                        for (final key in links.keys)
-                          DropdownMenuItem(value: key, child: Text(key))
-                      ],
-                      onChanged: (v) => change(() => fn(v!)));
-              return AlertDialog(
-                  scrollable: true,
-                  title: Text(t('多币种账户', 'Multi-currency account', '多幣別帳戶')),
-                  content: SizedBox(
-                      width: 420,
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        TextFormField(
-                            initialValue: name,
-                            maxLength: 100,
-                            decoration: InputDecoration(
-                                labelText: t('名称', 'Name', '名稱')),
-                            onChanged: (v) => change(() => name = v.trim())),
-                        DropdownButton<String>(
-                            value: icon,
-                            items: [
-                              for (final i in {'🏦', '💳', '💰', '🌐', icon})
-                                DropdownMenuItem(value: i, child: Text(i))
-                            ],
-                            onChanged: (v) => change(() => icon = v!)),
-                        for (final key in links.keys)
-                          ListTile(
-                              title: Text(key),
-                              subtitle: Text(choices
-                                      .where((a) =>
-                                          a.id == links[key] && a.code == key)
-                                      .firstOrNull
-                                      ?.label ??
-                                  '⚠'),
-                              leading: IconButton(
-                                  icon: const Icon(Icons.arrow_upward),
-                                  onPressed: () => change(() {
-                                        final copy = {
-                                          key: links[key]!,
-                                          ...links
-                                        };
-                                        links
-                                          ..clear()
-                                          ..addAll(copy);
-                                      })),
-                              trailing: IconButton(
-                                  icon: const Icon(Icons.link_off),
-                                  onPressed: () => change(() {
-                                        links.remove(key);
-                                        if (record == key)
-                                          record = links.keys.firstOrNull ?? '';
-                                        if (display == key)
-                                          display =
-                                              links.keys.firstOrNull ?? '';
-                                      }))),
-                        for (final a in choices.where((a) =>
-                            !links.containsKey(a.code) &&
-                            !links.containsValue(a.id)))
-                          ListTile(
-                              leading: const Icon(Icons.add_link),
-                              title: Text('${a.label} · ${a.code}'),
-                              onTap: () => change(() {
-                                    links[a.code] = a.id;
-                                    if (links.length == 1)
-                                      record = display = a.code;
-                                  })),
-                        if (links.isNotEmpty) ...[
-                          select(t('默认记账', 'Default entry', '預設記帳'), record,
-                              (v) => record = v),
-                          select(t('展示币种', 'Display currency', '顯示幣別'), display,
-                              (v) => display = v)
-                        ],
-                        SwitchListTile(
-                            value: hide,
-                            title:
-                                Text(t('隐藏零余额', 'Hide zero balances', '隱藏零餘額')),
-                            onChanged: (v) => change(() => hide = v))
-                      ])),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(c),
-                        child: Text(
-                            MaterialLocalizations.of(c).cancelButtonLabel)),
-                    TextButton(
-                        onPressed: links.isEmpty || name.isEmpty
-                            ? null
-                            : () => Navigator.pop(c, true),
-                        child: Text(MaterialLocalizations.of(c).okButtonLabel))
-                  ]);
-            }));
-    if (ok != true) return;
-    for (final e in links.entries) {
+    final group = await Navigator.push<Group>(
+        context,
+        MaterialPageRoute(
+            builder: (_) =>
+                GroupEditor(style: widget.style, group: g, choices: choices)));
+    if (group == null || !mounted) return;
+    for (final e in group.links.entries) {
       resolve(widget.accounts, e.value, e.key);
     }
-    final updated = Group(
-        g?.id ?? const Uuid().v4(), name, icon, record, display, hide, links);
     await save([
       for (final old in groups)
         if (old != g) old,
-      updated
+      group
     ]);
   }
 
+  final expanded = <String>{};
   Widget card(Group g) {
+    final ui = widget.style(context);
     final rows = <AccountRef>[];
     for (final e in g.links.entries) {
       try {
@@ -296,127 +202,356 @@ class _GroupsState extends State<GroupsPage> {
     final total = complete
         ? value({for (final a in rows) a.code: a.balance!}, g.display, prices)
         : null;
-    return Card(
-        child: ExpansionTile(
-            key: PageStorageKey(g.id),
-            title: Text('${g.icon} ${g.name}'),
-            subtitle: Text(!complete
-                ? t('账户或余额待核对', 'Check linked accounts and balances',
-                    '帳戶或餘額待核對')
-                : total == null
-                    ? t('缺少有效汇率', 'Missing rates', '缺少有效匯率')
-                    : widget.hidden
-                        ? '••••'
-                        : '${g.display} ${decimal(total, scale(g.display))}'),
-            children: [
-          for (final a in rows)
-            if (!g.hideZero || a.balance != BigInt.zero)
-              ListTile(
-                  title: Text(
-                      '${a.code}  ${widget.hidden ? '••••' : a.balance == null ? '—' : decimal(a.balance!, scale(a.code))}'),
-                  subtitle: Text(widget.hidden
-                      ? a.label
-                      : '${a.label} · ${prices[a.code] ?? '—'} ${widget.rates[a.code]?.date ?? ''}'),
-                  onTap: () => run(() => widget.open(a, 'detail')),
-                  trailing: PopupMenuButton<String>(
-                      onSelected: (v) => run(() => widget.open(a, v)),
-                      itemBuilder: (c) => [
-                            PopupMenuItem(
-                                value: 'income',
-                                child: Text(t('收入', 'Income', '收入'))),
-                            PopupMenuItem(
-                                value: 'expense',
-                                child: Text(t('支出', 'Expense', '支出'))),
-                            PopupMenuItem(
-                                value: 'transfer',
-                                child: Text(t('转账', 'Transfer', '轉帳')))
-                          ])),
-          Wrap(children: [
-            IconButton(
-                tooltip: t('编辑', 'Edit', '編輯'),
-                icon: const Icon(Icons.edit),
-                onPressed: () => run(() => edit(g))),
-            if (complete) ...[
-              IconButton(
-                  tooltip: g.record,
-                  icon: const Icon(Icons.add),
-                  onPressed: () => run(() => widget.open(
-                      rows.singleWhere((a) => a.code == g.record), 'expense'))),
-              if (rows.length > 1 && !widget.hidden)
-                IconButton(
-                    tooltip: t('换汇试算', 'FX preview', '換匯試算'),
-                    icon: const Icon(Icons.currency_exchange),
-                    onPressed: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => Exchange(g, prices))))
-            ],
-            IconButton(
-                tooltip: t('解散', 'Dissolve', '解散'),
-                icon: const Icon(Icons.link_off),
-                onPressed: () => run(() async {
-                      if (await confirm(t(
-                          '解散分组？保留原账户及交易。',
-                          'Dissolve group? Accounts and entries remain.',
-                          '解散群組？保留原帳戶及交易。')))
-                        await save([...groups]..remove(g));
-                    }))
-          ])
-        ]));
+    final amount = widget.hidden
+        ? '••••'
+        : !complete
+            ? t('账户或余额待核对', 'Check balances', '帳戶或餘額待核對')
+            : total == null
+                ? t('缺少汇率', 'Missing rate', '缺少匯率')
+                : '${g.display} ${decimal(total, scale(g.display))}';
+    final open = expanded.contains(g.id);
+    final editLabel = t('编辑分组', 'Edit group', '編輯群組');
+    return ui.section([
+      ui.row(
+          g.name,
+          '${g.links.keys.join(' · ')}\n$amount',
+          bankIcon(g.icon),
+          () => setState(() {
+                if (open) {
+                  expanded.remove(g.id);
+                } else {
+                  expanded.add(g.id);
+                }
+              }),
+          ui.icon(open ? 'ChevronUp' : 'ChevronDown'),
+          false),
+      if (open) ...[
+        for (final a in rows)
+          if (!g.hideZero || a.balance != BigInt.zero) ...[
+            ui.divider,
+            ui.row(
+                '${a.code}   ${widget.hidden ? '••••' : a.balance == null ? '—' : decimal(a.balance!, scale(a.code))}',
+                widget.hidden
+                    ? a.label
+                    : '${a.label} · ${prices[a.code] ?? '—'} ${widget.rates[a.code]?.date ?? ''}',
+                'Globe',
+                () => run(() => widget.open(a, 'detail')),
+                ui.action(t('记账', 'Record', '記帳'), 'Ellipsis', () async {
+                  final kind = await ui.sheet(context, a.label, [
+                    for (final item in [
+                      ('income', t('收入', 'Income', '收入'), 'Banknote'),
+                      ('expense', t('支出', 'Expense', '支出'), 'Wallet'),
+                      ('transfer', t('转账', 'Transfer', '轉帳'), 'ArrowLeftRight')
+                    ])
+                      (item.$1, item.$2, '', item.$3)
+                  ]);
+                  if (mounted && kind != null)
+                    await run(() => widget.open(a, kind));
+                }),
+                false)
+          ],
+        ui.divider,
+        ui.row(
+            editLabel, null, 'Pencil', () => run(() => edit(g)), null, false),
+        if (complete) ...[
+          ui.divider,
+          ui.row(
+              t('记一笔', 'Record expense', '記一筆'),
+              g.record,
+              'CirclePlus',
+              () => run(() => widget.open(
+                  rows.singleWhere((a) => a.code == g.record), 'expense')),
+              null,
+              false),
+          if (rows.length > 1 && !widget.hidden) ...[
+            ui.divider,
+            ui.row(
+                t('换汇试算', 'FX preview', '換匯試算'),
+                null,
+                'ArrowLeftRight',
+                () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => Exchange(g, prices))),
+                null,
+                false)
+          ]
+        ],
+        ui.divider,
+        ui.row(
+            t('解散分组', 'Dissolve group', '解散群組'),
+            t('保留账户和交易', 'Keeps accounts and transactions', '保留帳戶與交易'),
+            'Trash2',
+            () => run(() async {
+                  if (await ui.warn(
+                      context,
+                      t('解散分组？', 'Dissolve group?', '解散群組？'),
+                      t(
+                          '只解除关联，保留原账户和全部交易。',
+                          'Only links are removed. All accounts and transactions remain.',
+                          '只解除關聯，保留原帳戶和全部交易。')))
+                    await save([...groups]..remove(g));
+                }),
+            null,
+            true)
+      ]
+    ]);
+  }
+
+  Future<void> tools() async {
+    final ui = widget.style(context);
+    final action = await ui.sheet(context, t('更多', 'More', '更多'), [
+      ('refresh', t('刷新汇率', 'Refresh rates', '重新整理匯率'), '', 'RefreshCw'),
+      (
+        'backup',
+        t('备份分组', 'Back up groups', '備份群組'),
+        t('仅导出分组关系和偏好', 'Links and preferences only', '僅匯出群組關聯與偏好'),
+        'Download'
+      ),
+      ('restore', t('合并恢复', 'Merge backup', '合併還原'), '', 'Upload')
+    ]);
+    if (!mounted) return;
+    if (action == 'refresh') widget.refresh();
+    if (action == 'backup') await run(backup);
+    if (action == 'restore') await run(restore);
   }
 
   @override
-  Widget build(BuildContext context) => RouteGuard(
-      child: Scaffold(
-          appBar: AppBar(title: Text(t('多币种账户', 'Multi-currency', '多幣別帳戶'))),
-          body: SafeArea(
-              child: broken
-                  ? Center(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text(t('数据损坏，停止写入', 'Damaged metadata. Writes blocked.',
-                          '資料損壞，停止寫入')),
-                      TextButton(
-                          onPressed: () => run(() async {
-                                if (await confirm(t(
-                                    '恢复上一份本机副本并保留损坏文件？',
-                                    'Restore the previous local copy and retain the damaged file?',
-                                    '還原上一份本機副本並保留損壞檔案？'))) {
-                                  groups =
-                                      await store!.recover(widget.accounts);
-                                  broken = false;
-                                }
-                              }),
-                          child: Text(
-                              t('恢复上一版', 'Restore previous copy', '還原上一版')))
-                    ]))
-                  : AbsorbPointer(
-                      absorbing: busy,
-                      child: ListView(children: [
-                        Wrap(children: [
-                          if (widget.batch != null &&
-                              widget.snapshot != null &&
-                              !widget.hidden)
-                            FilledButton(
-                                key: const Key('create-bank'),
-                                onPressed: () => run(newBank),
-                                child: Text(t('新建多币种银行卡',
-                                    'New multi-currency bank', '新增多幣別銀行卡'))),
-                          TextButton(
-                              onPressed: widget.create,
-                              child: Text(
-                                  t('新建原生账户', 'New native account', '新增原生帳戶'))),
-                          TextButton(
-                              onPressed: () => run(() => edit()),
-                              child: Text(t('新建分组', 'New group', '新增群組'))),
-                          TextButton(
-                              onPressed: widget.refresh,
-                              child:
-                                  Text(t('刷新汇率', 'Refresh rates', '重新整理匯率'))),
-                          TextButton(
-                              onPressed: () => run(backup),
-                              child: Text(t('备份', 'Backup', '備份'))),
-                          TextButton(
-                              onPressed: () => run(restore),
-                              child: Text(t('合并恢复', 'Merge backup', '合併還原')))
-                        ]),
-                        for (final g in groups) card(g)
-                      ])))));
+  Widget build(BuildContext context) {
+    final ui = widget.style(context);
+    final title = t('多币种账户', 'Multi-currency accounts', '多幣別帳戶');
+    final manage = t('更多', 'More', '更多');
+    if (widget.initialAction != null && !broken)
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    return ui.manage(
+        title,
+        AbsorbPointer(
+            absorbing: busy,
+            child: ui.body([
+              if (broken)
+                ui.section([
+                  ui.row(
+                      t('恢复上一版', 'Restore previous copy', '還原上一版'),
+                      t('分组数据损坏，已停止写入', 'Damaged metadata. Writes blocked.',
+                          '群組資料損壞，已停止寫入'),
+                      'RefreshCw',
+                      () => run(() async {
+                            if (await confirm(t(
+                                '恢复上一份本机副本并保留损坏文件？',
+                                'Restore previous copy and retain damaged file?',
+                                '還原上一份本機副本並保留損壞檔案？'))) {
+                              groups = await store!.recover(widget.accounts);
+                              assetRevision.value++;
+                              broken = false;
+                            }
+                          }),
+                      null,
+                      false)
+                ])
+              else ...[
+                if (groups.isEmpty && !busy)
+                  ui.section([
+                    ui.row(
+                        t('暂无多币种账户', 'No groups yet', '尚無多幣別帳戶'),
+                        t(
+                            '在资产页点「＋」新建银行卡或关联已有账户。',
+                            'Use + in Assets to create a bank or link accounts.',
+                            '在資產頁點「＋」新增銀行卡或關聯現有帳戶。'),
+                        'Wallet',
+                        null,
+                        null,
+                        false)
+                  ]),
+                for (final g in groups) card(g)
+              ]
+            ])),
+        [if (!broken) ui.action(manage, 'Ellipsis', busy ? null : tools)]);
+  }
+}
+
+String bankIcon(String icon) =>
+    const {
+      '🏦': 'Landmark',
+      '💳': 'CreditCard',
+      '💰': 'Coins',
+      '🌐': 'Globe'
+    }[icon] ??
+    'Wallet';
+
+class GroupEditor extends StatefulWidget {
+  final BankFormStyle Function(BuildContext) style;
+  final Group? group;
+  final List<AccountRef> choices;
+  const GroupEditor(
+      {super.key,
+      required this.style,
+      required this.group,
+      required this.choices});
+  @override
+  State<GroupEditor> createState() => _GroupEditorState();
+}
+
+class _GroupEditorState extends State<GroupEditor> {
+  late final name = TextEditingController(text: widget.group?.name ?? '');
+  late final links = <String, String>{...?widget.group?.links};
+  late String record = widget.group?.record ?? '',
+      display = widget.group?.display ?? '',
+      icon = widget.group?.icon ?? '🏦';
+  late bool hide = widget.group?.hideZero ?? false;
+  String t(String a, String b, String c) => tr(context, a, b, c);
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = widget.style(context);
+    final title = widget.group == null
+        ? t('新建分组', 'New group', '新增群組')
+        : t('编辑分组', 'Edit group', '編輯群組');
+    final valid = links.isNotEmpty &&
+        links.entries.every((e) =>
+            widget.choices.any((a) => a.id == e.value && a.code == e.key));
+    final options = widget.choices
+        .where((a) => !links.containsKey(a.code) && !links.containsValue(a.id))
+        .toList();
+    final icons = {
+      '🏦': t('银行', 'Bank', '銀行'),
+      '💳': t('银行卡', 'Card', '銀行卡'),
+      '💰': t('资金', 'Funds', '資金'),
+      '🌐': t('全球', 'Global', '全球')
+    };
+    final iconLabel = t('分组图标', 'Group icon', '群組圖示');
+    Widget picker(String label, String code, ValueChanged<String> change) =>
+        ui.menu(label, ui.currency(code), () async {
+          final result =
+              await ui.pick(context, label, links.keys.toList(), code);
+          if (mounted && result != null && links.containsKey(result))
+            setState(() => change(result));
+        });
+    final basic = ui.section([
+      ValueListenableBuilder<TextEditingValue>(
+          valueListenable: name,
+          builder: (_, v, child) => ui.field(
+              const Key('group-name'),
+              t('分组名称', 'Group name', '群組名稱'),
+              name,
+              null,
+              null,
+              v.text.trim().length > 100
+                  ? t('最多 100 个字符', '100 characters maximum', '最多 100 個字元')
+                  : null)),
+      const SizedBox(height: 10),
+      ui.row(iconLabel, icons[icon], bankIcon(icon), () async {
+        final result = await ui.sheet(context, iconLabel, [
+          for (final e in icons.entries) (e.key, e.value, '', bankIcon(e.key))
+        ]);
+        if (mounted && result != null) setState(() => icon = result);
+      }, null, false),
+      ui.divider,
+      ui.toggle(t('隐藏零余额', 'Hide zero balances', '隱藏零餘額'), hide,
+          (v) => setState(() => hide = v))
+    ]);
+    final linkTitle = t('关联已有账户', 'Link existing accounts', '關聯現有帳戶');
+    final linked = ui.section([
+      Text(linkTitle,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      Text(
+          t(
+              '每个币种可选一个账户，不改变余额和流水。',
+              'One account per currency. Balances and transactions stay unchanged.',
+              '每種幣別可選一個帳戶，不變更餘額和交易。'),
+          style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
+      const SizedBox(height: 8),
+      for (final e in links.entries) ...[
+        ui.row(
+            e.key,
+            widget.choices
+                    .where((a) => a.id == e.value && a.code == e.key)
+                    .firstOrNull
+                    ?.label ??
+                t('关联失效，请解除', 'Unavailable. Unlink this account.', '關聯失效，請解除'),
+            'Check', () async {
+          final result = await ui.sheet(context, e.key, [
+            if (e.key != links.keys.first)
+              ('top', t('置顶', 'Move to top', '置頂'), '', 'ArrowUpRight'),
+            ('unlink', t('解除关联', 'Unlink', '解除關聯'), '', 'X')
+          ]);
+          if (!mounted || result == null) return;
+          setState(() {
+            if (result == 'top') {
+              final sorted = {e.key: e.value, ...links};
+              links
+                ..clear()
+                ..addAll(sorted);
+            } else {
+              links.remove(e.key);
+              if (record == e.key) record = links.keys.firstOrNull ?? '';
+              if (display == e.key) display = links.keys.firstOrNull ?? '';
+            }
+          });
+        }, ui.icon('Ellipsis'), false),
+        ui.divider
+      ],
+      for (final a in options)
+        KeyedSubtree(
+            key: ValueKey('link-${a.id}'),
+            child: ui.row(
+                a.label,
+                ui.currency(a.code),
+                'Wallet',
+                () => setState(() {
+                      links[a.code] = a.id;
+                      if (links.length == 1) record = display = a.code;
+                    }),
+                ui.icon('CirclePlus'),
+                false)),
+      if (options.isEmpty && links.isEmpty)
+        Text(t(
+            '没有可关联的账户。请先在资产页添加账户。',
+            'No eligible accounts. Add an account in Assets first.',
+            '沒有可關聯的帳戶，請先在資產頁新增帳戶。'))
+    ]);
+    final fields = [
+      basic,
+      if (links.isNotEmpty)
+        ui.section([
+          picker(t('默认记账币种', 'Default entry currency', '預設記帳幣別'), record,
+              (v) => record = v),
+          ui.divider,
+          picker(t('展示币种', 'Display currency', '顯示幣別'), display,
+              (v) => display = v)
+        ])
+    ];
+    return ui.page(
+        title,
+        LayoutBuilder(
+            builder: (c, b) => features.value.layout &&
+                    b.maxWidth >= 720 &&
+                    b.maxHeight >= 320 &&
+                    MediaQuery.textScalerOf(c).scale(16) <= 20
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                        Expanded(child: ui.body(fields)),
+                        Expanded(child: ui.body([linked]))
+                      ])
+                : ui.body([...fields, linked])),
+        ValueListenableBuilder<TextEditingValue>(
+            valueListenable: name,
+            builder: (c, v, _) => ui.save(
+                !valid || v.text.trim().isEmpty || v.text.trim().length > 100
+                    ? null
+                    : () => Navigator.pop(
+                        context,
+                        Group(
+                            widget.group?.id ?? const Uuid().v4(),
+                            v.text.trim(),
+                            icon,
+                            record,
+                            display,
+                            hide,
+                            links)))));
+  }
 }

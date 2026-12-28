@@ -1,3 +1,5 @@
+import 'package:beecount/pages/category/category_manage_page.dart';
+import 'package:beecount/pages/category/category_edit_page.dart';
 import 'package:beecount/providers/security_providers.dart';
 import 'package:beecount/pages/auth/app_lock_screen.dart';
 import 'package:beecount/services/security/app_lock_service.dart';
@@ -546,6 +548,50 @@ void main() {
       }
     });
   }
+  testWidgets('双栏分类删除取消、确认和列表刷新', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(951, 1400);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final id = await repo.createCategory(name: '临时分类', kind: 'expense');
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await t.pumpWidget(UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+            theme: beeTheme(brightness: Brightness.light),
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const SettingsPane(CategoryManagePage()))));
+    await wait();
+    await t.tap(find.text('临时分类').first);
+    await wait();
+    final l = AppLocalizations.of(t.element(find.byType(CategoryEditPage)));
+    for (final yes in [false, true]) {
+      final remove = find.text(l.categoryDeleteTitle);
+      await t.ensureVisible(remove);
+      await wait();
+      await t.tap(remove);
+      await wait();
+      await t.tap(find.text(yes ? l.commonDelete : l.commonCancel).last);
+      await wait();
+      expect(find.byType(BeeDialog), findsNothing);
+      expect(
+          find.byType(CategoryEditPage), yes ? findsNothing : findsOneWidget);
+      expect(await repo.getCategoryById(id), yes ? isNull : isNotNull);
+    }
+    expect(find.text('临时分类'), findsNothing);
+    expect(find.byType(CategoryManagePage), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await wait();
+  });
   testWidgets('资产页整组创建与原生事务回滚、币种切换、开关恢复', (t) async {
     features.value = const Flags(currency: true, layout: true);
     t.view.devicePixelRatio = 1;
@@ -582,9 +628,36 @@ void main() {
       final l = AppLocalizations.of(t.element(find.byType(AccountsPage)));
       await t.tap(find.byTooltip(l.accountAddTooltip));
       await wait();
-      await t.tap(find.byKey(const Key('multi-mode')));
+      await t.tap(find.byKey(const Key('link')));
       await wait();
-      final groupPage = t.widget<GroupsPage>(find.byType(GroupsPage));
+      final nameField = find.byKey(const Key('group-name'));
+      await t.enterText(nameField, 'a' * 101);
+      await t.pump();
+      expect(find.text('最多 100 个字符'), findsOneWidget);
+      await t.enterText(nameField, '测试分组');
+      await wait();
+      await t.tap(find.byKey(const Key('link-test-USD')));
+      await wait();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await wait();
+      for (final width in [390.0, 951.0]) {
+        t.view.physicalSize = Size(width, width == 390 ? 844 : 669);
+        await wait();
+        expect(find.text('测试分组'), findsOneWidget);
+        if (const bool.fromEnvironment('FORM_CAPTURE'))
+          await expectLater(find.byType(GroupEditor),
+              matchesGoldenFile('group-${width.toInt()}.png'));
+      }
+      await t.tap(find.byType(BackButton));
+      await wait();
+      expect(find.byType(GroupsPage), findsNothing);
+      expect(find.text('测试分组'), findsNothing);
+      await t.tap(find.byTooltip(l.accountAddTooltip));
+      await wait();
+      await t.tap(find.byKey(const Key('bank')));
+      await wait();
+      final groupPage =
+          t.widget<GroupsPage>(find.byType(GroupsPage, skipOffstage: false));
       expect(groupPage.batch, isNotNull);
       final plan =
           BankPlan('rollback', {'CNY': '10', 'HKD': '20'}, 'CNY', 'HKD');
@@ -593,8 +666,7 @@ void main() {
       await expectLater(groupPage.batch!(plan.rows), throwsA(anything));
       expect((await repo.getAllAccounts()).length, 3);
       await db.customStatement('DROP TRIGGER reject_hkd');
-      await t.tap(find.byKey(const Key('create-bank')));
-      await wait();
+      expect(find.byType(BankWizard), findsOneWidget);
       for (final field in {
         'bank-name': '海湾银行',
         'opening-CNY': '10000',
@@ -706,6 +778,45 @@ void main() {
       expect((await t.runAsync(() => repo.getAllAccounts()))!.length, 5);
       expect((await t.runAsync(() => db.select(db.transactions).get()))!.length,
           1);
+      await t.tap(find.byTooltip(l.accountAddTooltip));
+      await wait();
+      await t.tap(find.byKey(const Key('link')));
+      await wait();
+      await t.enterText(nameField, '关联测试');
+      await wait();
+      await t.tap(find.byKey(const Key('link-test-USD')));
+      await wait();
+      await t.tap(save);
+      await wait();
+      for (var i = 0; i < 10 && find.text('关联测试').evaluate().isEmpty; i++) {
+        await wait();
+      }
+      final saved =
+          unpack(File('${dir.path}/beecount-plus-v1.json').readAsStringSync());
+      expect(saved.last.name, '关联测试');
+      expect(saved.last.links, {'USD': 'test-USD'});
+      expect(find.byType(GroupsPage), findsNothing);
+      expect(find.text('关联测试'), findsWidgets);
+      await t.tap(find.byTooltip('BeeCount Plus'));
+      await wait();
+      await t.tap(find.text('关联测试'));
+      await wait();
+      await t.tap(find.text('编辑分组'));
+      await wait();
+      await t.enterText(nameField, '改名测试');
+      await wait();
+      await t.tap(save);
+      await wait();
+      for (var i = 0; i < 10 && find.text('改名测试').evaluate().isEmpty; i++) {
+        await wait();
+      }
+      final updated =
+          unpack(File('${dir.path}/beecount-plus-v1.json').readAsStringSync());
+      expect(updated.last.name, '改名测试');
+      expect(updated.last.id, saved.last.id);
+      expect(find.text('改名测试'), findsOneWidget);
+      expect((await repo.getAllAccounts()).length, 5);
+      expect((await db.select(db.transactions).get()).length, 1);
     } finally {
       await t.pumpWidget(const SizedBox.shrink());
       await t.pump(const Duration(seconds: 4));
@@ -844,8 +955,8 @@ void main() {
           if (e.key == 'exchange') expect(find.text('128.50'), findsOneWidget);
         }
         if (e.key == 'groups') {
-          await t.ensureVisible(find.byTooltip('USD'));
-          await t.tap(find.byTooltip('USD'));
+          await t.ensureVisible(find.text('Record expense'));
+          await t.tap(find.text('Record expense'));
           await wait();
           expect(find.byType(TransactionEditorPage), findsOneWidget);
           final editor = t.widget<TransactionEditorPage>(
