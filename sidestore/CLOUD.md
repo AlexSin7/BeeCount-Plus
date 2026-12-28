@@ -13,13 +13,14 @@
 | ios-release | 同预演，另加 CLOUDFLARE_ACCOUNT_ID、CLOUDFLARE_API_TOKEN | 无 |
 
 1. 在保留原配置的 Mac 上运行 `sidestore/configure-cloud.sh` 做只读预检。确认有授权并核对 gh 账号后，运行 `sidestore/configure-cloud.sh --configure-private` 写入三组原有身份及订阅配置，会替换同名值。不要粘贴到对话。保留本机备份。
-2. XCODE_VERSION 填 macos-15 镜像可用且经审核的版本号，对应 Xcode_版本.app。工作流检查 CocoaPods 1.16.2、Flutter 3.27.3 固定提交，缺失则停止。发布令牌仅限原 Cloudflare 账户的目标 Worker 所需权限，单独通过私有环境设置。不得使用全局密钥。确认该账户和原订阅域名对应。
-3. 有新版本时先完成测试、许可与公开标签审查，按 [发布清单](../docs/RELEASES.md) 发布完整源码 ZIP。首次必须选择包含 cloud.py 的新版本，不能移动旧标签。保护私有 main，审批前复核所选公开提交中的所有构建与发布脚本，工作流会执行它们。
+2. XCODE_VERSION 填 macos-15 镜像可用且经审核的版本号，对应 Xcode_版本.app。工作流使用 Python 3.12，在临时目录安装并检查 CocoaPods 1.16.2，校验 Flutter 3.27.3 固定提交。发布令牌仅限原 Cloudflare 账户的目标 Worker 所需权限，单独通过私有环境设置。不得使用全局密钥。确认该账户和原订阅域名对应。
+3. 正式发布时先完成测试、许可与公开标签审查，按 [发布清单](../docs/RELEASES.md) 发布完整源码 ZIP。publish 和 resume 必须选择包含 cloud.py 的新版本，不能移动旧标签。保护私有 main，审批前复核所选公开提交中的所有构建与发布脚本，工作流会执行它们。
 
 ## 操作和恢复
 
-在私有 Actions 的「私人 iOS 构建和订阅」选择 main，填写不含 v 的版本、公开标签完整 SHA、递增构建号和无敏感内容的更新说明。每次运行针对同一组输入，按以下模式使用。
+在私有 Actions 的「私人 iOS 构建和订阅」选择 main，填写不含 v 的版本、公开提交完整 SHA、递增构建号和无敏感内容的更新说明。smoke 和 preview 要求当前公开 main 的完整 SHA，独立生成和验证临时快照，不创建标签。publish 和 resume 仍强制核验已发布标签与 ZIP。
 
+- smoke 使用合成身份运行真实 macOS 构建及 IPA 检查。无需订阅配置，不上传产物，不执行订阅作业。
 - preview 默认构建并暂存一天，核对原订阅及全部历史附件，生成本地候选清单。不会创建 Release 或部署 Worker。预演和正式运行分别构建，不能保证字节相同。
 - publish 获得单独发布授权后选择。构建未签名包、校验主程序和小组件、创建私有 Release、核对远端 SHA-256、部署并检查订阅清单、图标、文件以及未授权路径的 404。成功后仍须使用原 SideStore 账号覆盖升级并真机验收。
 - resume 仅用于私有正式附件已存在的情况，复用该附件及原订阅图标。先核对附件与原公开版本的关联。已上线且字节一致即结束，未上线则继续部署。该模式也需要发布授权。若只有草稿、附件不完整或同版不同包，停止并人工核查，不覆盖历史。

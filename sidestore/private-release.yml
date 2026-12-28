@@ -3,17 +3,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 已归档的公开版本号（不含 v）
+        description: 候选或已归档的版本号（不含 v）
         required: true
       revision:
-        description: 已审核的公开标签完整提交 SHA
+        description: 已审核的公开提交 SHA（预演可用 main）
         required: true
       build:
         description: 递增构建号
         required: true
       mode:
         type: choice
-        options: [preview, publish, resume]
+        options: [preview, smoke, publish, resume]
         default: preview
         required: true
       notes:
@@ -42,31 +42,46 @@ jobs:
     timeout-minutes: 75
     environment: ios-build
     steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
       - name: 核验公开主线、锁定提交及源码附件
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $BUILD =~ ^[1-9][0-9]*$ && $REV =~ ^[0-9a-f]{40}$ ]]
-          [[ $MODE =~ ^(preview|publish|resume)$ ]]
+          [[ $MODE =~ ^(smoke|preview|publish|resume)$ ]]
           git clone --quiet --branch main "https://github.com/$PUBLIC.git" .
-          test "$(git rev-parse "refs/tags/v$VERSION")" = "$REV"
+          if [[ $MODE == smoke || $MODE == preview ]]; then
+            test "$(git rev-parse origin/main)" = "$REV"
+          else
+            test "$(git rev-parse "refs/tags/v$VERSION")" = "$REV"
+          fi
           git merge-base --is-ancestor "$REV" origin/main
           git switch --detach "$REV"
           test -f sidestore/cloud.py || { echo "该标签早于云端发布流程"; exit 1; }
           git submodule update --init upstream/BeeCount
+          if [[ $MODE == smoke || $MODE == preview ]]; then
+            scripts/prepare_public_source.sh
+            scripts/verify_public_source.sh "artifacts/source-$REV.zip"
+            exit 0
+          fi
           mkdir -p artifacts
           gh release download "v$VERSION" -R "$PUBLIC" -p "source-$REV.zip" -D artifacts
           python3 scripts/release_check.py "$VERSION" "$BUILD" --phase source
       - name: 配置隔离身份
         if: inputs.mode != 'resume'
         env:
-          IDENTITY: ${{ secrets.LEDGER_IDENTITY }}
+          IDENTITY: ${{ inputs.mode != 'smoke' && secrets.LEDGER_IDENTITY || '' }}
         run: |
           set -euo pipefail
           umask 077
           state="$HOME/Library/Application Support/LedgerLabFeed"
           mkdir -p "$state"
+          if [[ $MODE == smoke ]]; then
+            IDENTITY='{"bundle":"org.example.ledgerlab.smoke","worker":"example-smoke"}'
+          fi
           printf '%s' "$IDENTITY" > "$state/identity.json"
           python3 -c 'from scripts.local_identity import load_identity; load_identity()'
       - name: 使用固定工具链构建未签名 arm64 安装包
@@ -78,6 +93,10 @@ jobs:
           [[ $XCODE_VERSION =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           export DEVELOPER_DIR="/Applications/Xcode_$XCODE_VERSION.app/Contents/Developer"
           xcodebuild -version
+          tools="$RUNNER_TEMP/ios-gems"
+          export GEM_PATH="$tools:$(gem env gempath)"
+          gem install cocoapods --version 1.16.2 --install-dir "$tools" --no-document
+          export PATH="$tools/bin:$PATH"
           test "$(pod --version)" = 1.16.2
           python3 -m venv "$RUNNER_TEMP/env"
           source "$RUNNER_TEMP/env/bin/activate"
@@ -85,10 +104,14 @@ jobs:
           git clone -q --depth 1 -b 3.27.3 https://github.com/flutter/flutter.git .tools/flutter
           test "$(git -C .tools/flutter rev-parse HEAD)" = c519ee916eaeb88923e67befb89c0f1dabfa83e6
           scripts/bootstrap.sh
-          sidestore/build.sh "$VERSION" "$BUILD" >"$RUNNER_TEMP/build.log" 2>&1
+          if [[ $MODE == smoke ]]; then
+            sidestore/build.sh "$VERSION" "$BUILD"
+          else
+            sidestore/build.sh "$VERSION" "$BUILD" >"$RUNNER_TEMP/build.log" 2>&1
+          fi
           PYTHONPATH=scripts python3 -c 'import os, pathlib, release_check as r; v,b=os.environ["VERSION"],os.environ["BUILD"]; r.check_ipa(pathlib.Path(f"artifacts/phone-{v}-{b}/LedgerLab-{v}.ipa"), v, b)'
       - name: 仅在私人运行中暂存构建
-        if: inputs.mode != 'resume'
+        if: inputs.mode != 'resume' && inputs.mode != 'smoke'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: phone
@@ -99,25 +122,38 @@ jobs:
             artifacts/phone-${{ inputs.version }}-${{ inputs.build }}/icon.png
   feed:
     needs: build
+    if: inputs.mode != 'smoke'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: ${{ inputs.mode == 'preview' && 'ios-preview' || 'ios-release' }}
     permissions:
       contents: write
     steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
       - name: 重新核验公开源码
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $BUILD =~ ^[1-9][0-9]*$ && $REV =~ ^[0-9a-f]{40}$ ]]
-          [[ $MODE =~ ^(preview|publish|resume)$ ]]
+          [[ $MODE =~ ^(smoke|preview|publish|resume)$ ]]
           git clone --quiet --branch main "https://github.com/$PUBLIC.git" .
-          test "$(git rev-parse "refs/tags/v$VERSION")" = "$REV"
+          if [[ $MODE == smoke || $MODE == preview ]]; then
+            test "$(git rev-parse origin/main)" = "$REV"
+          else
+            test "$(git rev-parse "refs/tags/v$VERSION")" = "$REV"
+          fi
           git merge-base --is-ancestor "$REV" origin/main
           git switch --detach "$REV"
           test -f sidestore/cloud.py || { echo "该标签早于云端发布流程"; exit 1; }
           git submodule update --init upstream/BeeCount
+          if [[ $MODE == smoke || $MODE == preview ]]; then
+            scripts/prepare_public_source.sh
+            scripts/verify_public_source.sh "artifacts/source-$REV.zip"
+            exit 0
+          fi
           mkdir -p artifacts
           gh release download "v$VERSION" -R "$PUBLIC" -p "source-$REV.zip" -D artifacts
           python3 scripts/release_check.py "$VERSION" "$BUILD" --phase source
