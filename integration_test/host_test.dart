@@ -1,3 +1,4 @@
+import 'package:beecount/pages/account/account_detail_page.dart';
 import 'duo.dart';
 import 'package:beecount_adapter/settlement.dart';
 import 'port.dart';
@@ -73,6 +74,8 @@ void main() {
         source: 'synthetic',
         fetchedAt: DateTime.now().toUtc());
     scope = ProviderContainer(overrides: [
+      currencyPickerRatesProvider('CNY')
+          .overrideWith((ref) => Stream.value({'HKD': 0.92})),
       databaseProvider.overrideWithValue(db),
       repositoryProvider.overrideWithValue(repo),
       currentLedgerIdProvider.overrideWith((ref) => 1),
@@ -130,7 +133,12 @@ void main() {
     await expectLater(post.post(port), throwsStateError);
     expect((await db.select(db.transactions).get()).length, 3);
   });
-  for (final name in ['assets-empty', 'insights-empty', 'recording']) {
+  for (final name in [
+    'assets-empty',
+    'assets-card',
+    'insights-empty',
+    'recording'
+  ]) {
     testWidgets('展开布局 $name', (t) async {
       features.value = const Flags(layout: true);
       t.view.devicePixelRatio = 1;
@@ -140,6 +148,13 @@ void main() {
       await t.runAsync(() async {
         await db.delete(db.transactions).go();
         await db.delete(db.accounts).go();
+        if (name == 'assets-card')
+          await repo.createAccount(
+              ledgerId: 1,
+              name: '测试信用卡',
+              type: 'credit_card',
+              currency: 'CNY',
+              syncId: 'test-cny-credit');
         if (name == 'recording')
           for (final label
               in '餐饮 交通 购物 娱乐 居家 家庭 通讯 水电 住房 医疗 教育 宠物 运动 美容 数码 旅行 烟酒 维修 社交 母婴 学习 汽车 打车 地铁 外卖 物业 停车'
@@ -149,7 +164,7 @@ void main() {
       });
       final theme = beeTheme(brightness: Brightness.dark);
       final page = switch (name) {
-        'assets-empty' => const AccountsPage(asTab: true),
+        'assets-empty' || 'assets-card' => const AccountsPage(asTab: true),
         'insights-empty' => const AnalyticsPage(),
         _ => const TransactionEditorPage(initialKind: 'expense')
       };
@@ -199,6 +214,14 @@ void main() {
               closeTo(433.5, 2));
           expect(find.byType(MasterDetail), findsNothing);
         }
+        if (name == 'assets-card') {
+          final detail = find.byType(AccountDetailPage);
+          expect(detail, findsOneWidget);
+          expect(
+              t.widget<AccountDetailPage>(detail).account.type, 'credit_card');
+          expect(t.getCenter(detail).dx, greaterThan(475));
+          expect(find.text('资产管理'), findsNothing);
+        }
         if (name == 'insights-empty') {
           expect(find.byType(InsightColumns), findsOneWidget);
           expect(find.text('暂无数据'), findsOneWidget);
@@ -220,6 +243,114 @@ void main() {
       } finally {
         await t.pumpWidget(const SizedBox.shrink());
         await t.pump(const Duration(seconds: 4));
+      }
+    });
+  }
+  for (final kind in ['expense', 'income']) {
+    testWidgets('HKD 选择 CNY 银行卡 $kind', (t) async {
+      features.value = const Flags(currency: true, layout: true);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(951, 669);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final id = (await t.runAsync(() => repo.createAccount(
+          ledgerId: 1,
+          name: 'CNY Card',
+          type: kind == 'expense' ? 'credit_card' : 'bank_card',
+          currency: 'CNY',
+          initialBalance: 1000,
+          syncId: 'settlement-card')))!;
+      final category =
+          await t.runAsync(() => repo.createCategory(name: 'Test', kind: kind));
+      Future<void> wait() async {
+        for (var i = 0; i < 12; i++) {
+          await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 15)));
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      try {
+        await t.pumpWidget(UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+                theme: beeTheme(brightness: Brightness.dark).copyWith(
+                    textTheme:
+                        ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')),
+                locale: const Locale('en'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Builder(
+                    builder: (c) => TextButton(
+                        onPressed: () => Navigator.push(
+                            c,
+                            MaterialPageRoute(
+                                builder: (_) => TransactionEditorPage(
+                                    initialKind: kind,
+                                    initialCategoryId: category,
+                                    initialCurrencyCode:
+                                        kind == 'expense' ? 'CNY' : 'HKD',
+                                    initialAmount: 100,
+                                    initialNote: 'lunch'))),
+                        child: const Text('open'))))));
+        await t.tap(find.text('open'));
+        await wait();
+        if (kind == 'expense') {
+          await t.tap(find.text('CNY').first);
+          await wait();
+          final option = find.textContaining('(HKD)').first;
+          await t.ensureVisible(option);
+          await t.tap(option);
+          await wait();
+        }
+        await t.tap(find.byKey(const Key('recording-account')));
+        await wait();
+        expect(find.text('HSBC HKD'), findsOneWidget);
+        expect(find.text('HSBC CNY'), findsNothing);
+        final choice = find.textContaining('CNY Card · CNY');
+        expect(choice, findsOneWidget);
+        await t.ensureVisible(choice);
+        await t.tap(choice);
+        await wait();
+        expect(find.textContaining('HKD'), findsWidgets);
+        final save = find.byKey(const Key('recording-save'));
+        await t.ensureVisible(save);
+        await t.tap(save);
+        await wait();
+        final amount = find.byKey(const Key('card-actual'));
+        expect(amount, findsOneWidget);
+        expect(find.text('92.00'), findsOneWidget);
+        if (kind == 'expense' && const bool.fromEnvironment('CARD_CAPTURE'))
+          await expectLater(
+              find.byType(AlertDialog), matchesGoldenFile('confirm.png'));
+        await t.tap(find
+            .descendant(
+                of: find.byType(AlertDialog), matching: find.byType(TextButton))
+            .first);
+        await wait();
+        expect((await t.runAsync(() => repo.getAccountBalance(id))), 1000);
+        await t.tap(save);
+        await wait();
+        await t.enterText(amount, '91.75');
+        await t.tap(find.byKey(const Key('card-confirm')));
+        await wait();
+        final entries =
+            (await t.runAsync(() => db.select(db.transactions).get()))!;
+        expect(entries.length, 2);
+        final row = entries.singleWhere((e) => e.accountId == id);
+        expect(row.currencyCode, 'CNY');
+        expect(row.amount, 91.75);
+        expect(row.nativeAmount, 91.75);
+        expect(row.type, kind);
+        expect(row.note, contains('lunch'));
+        expect(row.note, contains('HKD 100.00 → CNY 91.75'));
+        expect(await t.runAsync(() => repo.getAccountBalance(id)),
+            kind == 'expense' ? 908.25 : 1091.75);
+        expect(await t.runAsync(() => repo.getAccountBalance(3)), 5000);
+        expect(t.takeException(), isNull);
+      } finally {
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pump(const Duration(seconds: 5));
       }
     });
   }
@@ -288,6 +419,22 @@ void main() {
           await expectLater(
               e.key == 'groups' ? find.byType(GroupsPage) : find.byKey(key),
               matchesGoldenFile('goldens/${e.key}.png'));
+        if (e.key == 'accounts') {
+          final detail = find.byType(AccountDetailPage);
+          expect(detail, findsOneWidget);
+          expect(t.widget<AccountDetailPage>(detail).account.id, 1);
+          expect(t.getCenter(detail).dx, greaterThan(512));
+          final next = find.text('HSBC CNY').first;
+          await t.ensureVisible(next);
+          await t.tap(next);
+          await wait();
+          expect(t.widget<AccountDetailPage>(detail).account.id, 2);
+          await t.tap(find
+              .descendant(of: detail, matching: find.byType(BackButton))
+              .first);
+          await wait();
+          expect(t.widget<AccountDetailPage>(detail).account.id, 1);
+        }
         if (e.key == 'exchange')
           await t.enterText(find.byType(TextFormField).first, '128.50');
         final isEditor = e.key == 'entry' || e.key == 'transfer';

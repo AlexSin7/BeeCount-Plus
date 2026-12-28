@@ -13,6 +13,7 @@ export 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_core/plugin_core.dart';
 part 'groups.dart';
 part 'exchange.dart';
+part 'card_payment.dart';
 
 BigInt nativeMinor(String code, double amount) {
   if (!amount.isFinite ||
@@ -135,11 +136,13 @@ class PlusMaster extends StatelessWidget {
   final String hint;
   final Widget? placeholder;
   final bool single;
+  final Object? selectionKey;
   const PlusMaster(
       {super.key,
       required this.child,
       required this.hint,
       this.single = false,
+      this.selectionKey,
       this.placeholder});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -157,6 +160,7 @@ class PlusMaster extends StatelessWidget {
                                   : bounds.maxWidth),
                           child: w)))
               : MasterDetail(
+                  key: selectionKey == null ? null : ValueKey(selectionKey),
                   enabled: true,
                   empty: placeholder ?? Center(child: Text(hint)),
                   child: w!));
