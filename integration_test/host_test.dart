@@ -1,3 +1,6 @@
+import 'package:beecount/providers/security_providers.dart';
+import 'package:beecount/pages/auth/app_lock_screen.dart';
+import 'package:beecount/services/security/app_lock_service.dart';
 import 'package:beecount/pages/account/account_detail_page.dart';
 import 'duo.dart';
 import 'package:beecount_adapter/settlement.dart';
@@ -303,9 +306,13 @@ void main() {
           await t.tap(option);
           await wait();
         }
+        scope.read(hideAmountsProvider.notifier).state = true;
         await t.tap(find.byKey(const Key('recording-account')));
         await wait();
         expect(find.text('HSBC HKD'), findsOneWidget);
+        expect(find.textContaining('5000.00'), findsNothing);
+        expect(find.textContaining('1000.00'), findsNothing);
+        expect(find.textContaining('••••'), findsWidgets);
         expect(find.text('HSBC CNY'), findsNothing);
         final choice = find.textContaining('CNY Card · CNY');
         expect(choice, findsOneWidget);
@@ -315,6 +322,12 @@ void main() {
         expect(find.textContaining('HKD'), findsWidgets);
         final save = find.byKey(const Key('recording-save'));
         await t.ensureVisible(save);
+        await t.tap(save);
+        await wait();
+        expect(find.byKey(const Key('card-actual')), findsNothing);
+        expect(await t.runAsync(() => repo.getAccountBalance(id)), 1000);
+        scope.read(hideAmountsProvider.notifier).state = false;
+        await wait();
         await t.tap(save);
         await wait();
         final amount = find.byKey(const Key('card-actual'));
@@ -332,7 +345,17 @@ void main() {
         await t.tap(save);
         await wait();
         await t.enterText(amount, '91.75');
-        await t.tap(find.byKey(const Key('card-confirm')));
+        for (final size in [const Size(390, 844), const Size(951, 669)]) {
+          t.view.physicalSize = size;
+          await wait();
+          expect(find.text('91.75'), findsOneWidget);
+          expect(find.text('HKD 100.00'), findsOneWidget);
+        }
+        final submit = t
+            .widget<FilledButton>(find.byKey(const Key('card-confirm')))
+            .onPressed!;
+        submit();
+        submit();
         await wait();
         final entries =
             (await t.runAsync(() => db.select(db.transactions).get()))!;
@@ -354,14 +377,183 @@ void main() {
       }
     });
   }
+  testWidgets('真实锁屏模拟 Face ID 失败、折叠不重复请求、PIN 恢复未提交草稿', (t) async {
+    const channel = MethodChannel('plugins.flutter.io/local_auth');
+    var calls = 0;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getAvailableBiometrics') return ['face'];
+      if (call.method == 'isDeviceSupported') return true;
+      if (call.method == 'authenticate') {
+        calls++;
+        return false;
+      }
+      return false;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await AppLockService.setPin('7416');
+    await AppLockService.setBiometricEnabled(true);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+            theme: beeTheme(brightness: Brightness.light),
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => Consumer(
+                builder: (_, ref, __) => PrivacyLayer(
+                    locked: ref.watch(isAppLockedProvider),
+                    obscured: ref.watch(showPrivacyScreenProvider),
+                    lockScreen: const AppLockScreen(),
+                    child: child!)),
+            home: const Scaffold(body: TextField()))));
+    await t.enterText(find.byType(TextField), '未提交');
+    scope.read(isAppLockedProvider.notifier).state = true;
+    await t.pumpAndSettle();
+    for (final size in [const Size(951, 669), const Size(390, 844)]) {
+      t.view.physicalSize = size;
+      await t.pumpAndSettle();
+      expect(find.text('未提交'), findsNothing);
+      expect(find.byType(AppLockScreen), findsOneWidget);
+      expect(calls, 1);
+    }
+    for (final digit in '7416'.split('')) {
+      await t.tap(find.text(digit).first);
+      await t.pump();
+    }
+    await t.pumpAndSettle();
+    expect(find.text('未提交'), findsOneWidget);
+    expect(scope.read(isAppLockedProvider), isFalse);
+    expect(calls, 1);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(seconds: 4));
+  });
+  testWidgets('隐藏金额时交易详情不展示结算备注，恢复后原文未改', (t) async {
+    const memo = 'lunch [HKD 100.00 → CNY 91.75 · 1 HKD = 0.917500000000 CNY]';
+    await t.runAsync(() => db.customStatement(
+        'UPDATE transactions SET note=? WHERE id=?', [memo, tx]));
+    scope.read(hideAmountsProvider.notifier).state = true;
+    await t.pumpWidget(UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+            theme: beeTheme(brightness: Brightness.light),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: TransactionDetailPage(transactionId: tx, ledgerId: 1))));
+    for (int i = 0; i < 12; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('lunch [••••]'), findsWidgets);
+    expect(find.textContaining('91.75'), findsNothing);
+    scope.read(hideAmountsProvider.notifier).state = false;
+    await t.pump();
+    expect(find.textContaining(memo), findsWidgets);
+    expect((await t.runAsync(() => repo.getTransactionById(tx)))!.note, memo);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(seconds: 4));
+  });
+  for (final view in ['entry', 'assets', 'search', 'settings']) {
+    testWidgets('真实页面连续折叠 $view', (t) async {
+      features.value = const Flags(layout: true, currency: true);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(951, 669);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final metrics = ValueNotifier<List<double>>([]);
+      addTearDown(metrics.dispose);
+      final page = switch (view) {
+        'entry' => const TransactionEditorPage(
+            initialKind: 'expense',
+            initialAmount: 128.5,
+            initialNote: 'draft note',
+            initialAccountId: 1,
+            initialCurrencyCode: 'USD'),
+        'assets' => const AccountsPage(),
+        'search' => const SearchPage(),
+        _ => const PlusSettings()
+      };
+      Future<void> frames() async {
+        for (int i = 0; i < 8; i++) {
+          await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 12)));
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      try {
+        await t.pumpWidget(UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+                theme: beeTheme(brightness: Brightness.dark),
+                locale: const Locale('zh'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                builder: (c, child) => ValueListenableBuilder<List<double>>(
+                    valueListenable: metrics,
+                    builder: (c, data, _) =>
+                        ProtectedViewport(metrics: data, child: child!)),
+                home: page)));
+        await frames();
+        if (view == 'assets') {
+          await t.ensureVisible(find.text('HSBC CNY').first);
+          await frames();
+          await t.tap(find.text('HSBC CNY').first);
+          await frames();
+        }
+        if (view == 'search') {
+          await t.enterText(find.byType(EditableText).first, 'HSBC');
+          await frames();
+        }
+        for (final data in <List<double>>[
+          [951, 669, 0, 80, 82, -2, 1, 881, 155, 937, 635],
+          [951, 669, 0, 0, 0, -3, 470, 0, 480, 669],
+          [951, 669, 0, 0, 0, -3, 0, 328, 951, 340],
+          [951, 669, 0, 0, 0, -3, 460, 0, 460, 669],
+          []
+        ]) {
+          metrics.value = data;
+          await frames();
+          expect(t.takeException(), isNull, reason: '$view $data');
+          if (view == 'assets')
+            expect(
+                t
+                    .widget<AccountDetailPage>(find.byType(AccountDetailPage))
+                    .account
+                    .id,
+                2);
+          if (view == 'entry')
+            expect(
+                t.widget<Text>(find.byKey(const Key('recording-amount'))).data,
+                contains('128'));
+          if (view == 'search') expect(find.text('HSBC'), findsOneWidget);
+        }
+        expect(
+            (await t.runAsync(() => db.select(db.transactions).get()))!.length,
+            1);
+      } finally {
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pump(const Duration(seconds: 4));
+      }
+    });
+  }
   final pages = <String, Widget Function()>{
     'home': () => const HomePage(),
     'search': () => const SearchPage(),
     'details': () => TransactionDetailPage(transactionId: tx, ledgerId: 1),
-    'entry': () => const TransactionEditorPage(initialKind: 'expense'),
+    'entry': () => TransactionEditorPage(
+        initialKind: 'expense', initialDate: DateTime(2026, 12, 23, 12, 30)),
     'accounts': () => const AccountsPage(),
     'statistics': () => const AnalyticsPage(),
-    'transfer': () => const TransactionEditorPage(initialKind: 'transfer'),
+    'transfer': () => TransactionEditorPage(
+        initialKind: 'transfer', initialDate: DateTime(2026, 12, 23, 12, 30)),
     'settings': () => const PlusSettings(),
     'calendar': () => const CalendarPage(),
     'exchange': () =>

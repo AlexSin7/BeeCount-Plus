@@ -1,5 +1,5 @@
 diff --git a/lib/app.dart b/lib/app.dart
-index 3adc7979..1747043e 100644
+index 3adc7979..b849696c 100644
 --- a/lib/app.dart
 +++ b/lib/app.dart
 @@ -1,3 +1,4 @@
@@ -7,7 +7,98 @@ index 3adc7979..1747043e 100644
  import 'dart:async';
  import 'dart:convert';
  import 'package:beecount_business_ui/beecount_business_ui.dart';
-@@ -815,8 +816,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
+@@ -43,6 +44,7 @@ class BeeApp extends ConsumerStatefulWidget {
+ 
+ class _BeeAppState extends ConsumerState<BeeApp>
+     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
++  final _resumeGate = plus.ResumeGate();
+   final _pages = const [
+     HomePage(),
+     AnalyticsPage(),
+@@ -594,6 +596,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
+ 
+   @override
+   void dispose() {
++    _resumeGate.obscure();
+     _pollRefreshTimer?.cancel();
+     _drainTimer?.cancel();
+     _appLinkSubscription?.close();
+@@ -657,7 +660,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
+         _centerButtonKey.currentContext?.findRenderObject() as RenderBox?;
+     if (renderBox == null) return;
+ 
+-    final position = renderBox.localToGlobal(Offset.zero);
++    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
++    final position = overlay.globalToLocal(renderBox.localToGlobal(Offset.zero));
+     final size = renderBox.size;
+ 
+     _overlayEntry = OverlayEntry(
+@@ -695,7 +699,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
+         _centerButtonKey.currentContext?.findRenderObject() as RenderBox?;
+     if (renderBox == null) return;
+ 
+-    final buttonPosition = renderBox.localToGlobal(Offset.zero);
++    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
++    final buttonPosition = overlay.globalToLocal(renderBox.localToGlobal(Offset.zero));
+     final buttonSize = renderBox.size;
+     final buttonCenter = Offset(
+       buttonPosition.dx + buttonSize.width / 2,
+@@ -706,7 +711,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
+         BeeQuickAddFan.safeOrigin(buttonCenter, MediaQuery.sizeOf(context));
+     int? newHoveredIndex;
+     for (var i = 0; i < 3; i++) {
+-      if ((globalPosition - BeeQuickAddFan.centerFor(origin, i)).distance <=
++      if ((overlay.globalToLocal(globalPosition) - BeeQuickAddFan.centerFor(origin, i)).distance <=
+           27) {
+         newHoveredIndex = i;
+         break;
+@@ -724,7 +729,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
+   @override
+   void didChangeAppLifecycleState(AppLifecycleState state) {
+     super.didChangeAppLifecycleState(state);
+-    if (state == AppLifecycleState.inactive) {
++    if (state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
++      _resumeGate.obscure();
+       // 多任务切换时显示隐私模糊屏（仅在应用锁启用时）
+       if (ref.read(appLockEnabledProvider)) {
+         ref.read(showPrivacyScreenProvider.notifier).state = true;
+@@ -733,12 +739,12 @@ class _BeeAppState extends ConsumerState<BeeApp>
+       // 系统拖拽/侧边栏弹出时，强制关闭扇形菜单
+       _dismissOverlay();
+       // 记录进入后台时间
+-      AppLockService.recordBackgroundTime();
++      if (ref.read(appLockEnabledProvider)) {
++        ref.read(showPrivacyScreenProvider.notifier).state = true;
++      }
++      _resumeGate.pause(AppLockService.recordBackgroundTime);
+     } else if (state == AppLifecycleState.resumed) {
+-      // 移除隐私模糊屏
+-      ref.read(showPrivacyScreenProvider.notifier).state = false;
+-      // 检查是否需要锁定
+-      _checkAppLockOnResume();
++      unawaited(_checkAppLockOnResume());
+       // 跨自然日切回前台时自动补扫到期周期账单（解决常驻后台不冷启动不触发问题）
+       unawaited(_scanRecurringOnResumeIfNeeded());
+       final sync = ref.read(syncServiceProvider);
+@@ -782,10 +788,13 @@ class _BeeAppState extends ConsumerState<BeeApp>
+   }
+ 
+   Future<void> _checkAppLockOnResume() async {
+-    final shouldLock = await AppLockService.shouldLockOnResume();
+-    if (shouldLock && mounted) {
+-      ref.read(isAppLockedProvider.notifier).state = true;
+-    }
++    await _resumeGate.resume(AppLockService.shouldLockOnResume, (lock) {
++      if (!mounted) return;
++      if (lock && ref.read(appLockEnabledProvider)) {
++        ref.read(isAppLockedProvider.notifier).state = true;
++      }
++      ref.read(showPrivacyScreenProvider.notifier).state = false;
++    });
+   }
+ 
+   Future<void> _updateWidget() => updateAppWidget(ref);
+@@ -815,8 +824,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
            SystemNavigator.pop();
          }
        },
@@ -18,7 +109,7 @@ index 3adc7979..1747043e 100644
          // IndexedStack 靠 Offstage 藏起非当前页,而 **Offstage 不会停
          // Ticker** —— 五个页面的 header 皮肤会同时满帧跑,在 ProMotion
          // 机型上就是 5×120fps 的持续重绘,机器明显发烫。
-@@ -831,7 +832,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
+@@ -831,7 +840,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
                TickerMode(enabled: i == idx, child: _pages[i]),
            ],
          ),
@@ -28,7 +119,7 @@ index 3adc7979..1747043e 100644
            currentIndex: idx,
            primaryColor: primaryColor,
            isDark: isDark,
-@@ -896,7 +898,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
+@@ -896,7 +906,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
                  ),
                )
              : null,
@@ -38,7 +129,7 @@ index 3adc7979..1747043e 100644
    }
  }
 diff --git a/lib/main.dart b/lib/main.dart
-index c3a6181b..a15af129 100644
+index c3a6181b..8714e470 100644
 --- a/lib/main.dart
 +++ b/lib/main.dart
 @@ -1,3 +1,4 @@
@@ -46,7 +137,15 @@ index c3a6181b..a15af129 100644
  import 'package:beecount_ui/beecount_ui.dart';
  import 'package:flutter/material.dart';
  import 'package:flutter/services.dart';
-@@ -158,6 +159,7 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
+@@ -33,7 +34,6 @@ import 'package:home_widget/home_widget.dart';
+ import 'package:app_links/app_links.dart';
+ import 'dart:async';
+ import 'dart:io';
+-import 'dart:ui';
+ 
+ import 'package:path/path.dart' as p;
+ import 'package:path_provider/path_provider.dart';
+@@ -158,6 +158,7 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
    // 执行,失败不致命。
    unawaited(_runOrphanFileGcOnce(container));
  
@@ -54,15 +153,75 @@ index c3a6181b..a15af129 100644
    runApp(ProviderScope(
      parent: container,
      child: const MainApp(),
-@@ -550,7 +552,7 @@ class MainApp extends ConsumerWidget {
-           return BeeSystemBars(
-               child: Stack(
-             children: [
+@@ -430,13 +431,7 @@ class MainApp extends ConsumerWidget {
+       return const AppStartupGate(child: SizedBox.shrink());
+     }
+ 
+-    // 检查是否需要显示锁屏
+-    final isLocked = ref.watch(isAppLockedProvider);
+-    if (isLocked) {
+-      return const AppLockScreen();
+-    }
+-
+-    return const HomeStartupGate(child: BeeApp());
++    return const _ProtectedHome();
+   }
+ 
+   @override
+@@ -547,27 +542,12 @@ class MainApp extends ConsumerWidget {
+         locale: selectedLanguage,
+         builder: (context, child) {
+           final showPrivacy = ref.watch(showPrivacyScreenProvider);
+-          return BeeSystemBars(
+-              child: Stack(
+-            children: [
 -              PremiumSkinCanvas(child: child ?? const SizedBox.shrink()),
-+              PremiumSkinCanvas(child: ValueListenableBuilder(valueListenable: plus.features, child: child, builder: (_, flags, page) => plus.WindowGuard(adaptive: flags.layout, child: page ?? const SizedBox.shrink()))),
-               if (showPrivacy)
-                 Positioned.fill(
-                   child: BackdropFilter(
+-              if (showPrivacy)
+-                Positioned.fill(
+-                  child: BackdropFilter(
+-                    filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+-                    child: Container(
+-                      color: Colors.black.withValues(alpha: 0.3),
+-                      alignment: Alignment.center,
+-                      child: Icon(
+-                        Icons.lock_outline_rounded,
+-                        size: 64,
+-                        color: Colors.white.withValues(alpha: 0.7),
+-                      ),
+-                    ),
+-                  ),
+-                ),
+-            ],
+-          ));
++          final locked = ref.watch(isAppLockedProvider);
++          return BeeSystemBars(child: PremiumSkinCanvas(child: ValueListenableBuilder(
++            valueListenable: plus.features, child: child,
++            builder: (_, flags, page) => plus.WindowGuard(adaptive: flags.layout,
++              child: plus.PrivacyLayer(locked: locked, obscured: showPrivacy,
++                lockScreen: const AppLockScreen(), child: page ?? const SizedBox.shrink())))));
+         },
+         // 显式命名根路由，便于路由日志与 popUntil 精确识别
+         home: _getHomePage(initState, ref),
+@@ -696,3 +676,19 @@ Future<void> _runOrphanFileGcOnce(ProviderContainer container) async {
+     logger.warning('OrphanGC', '一次性清理异常(会在下次启动重试): $e\n$st');
+   }
+ }
++
++// A cold locked launch must not initialize the ledger UI. On subsequent
++// locks the existing Navigator stays mounted under the privacy cover.
++class _ProtectedHome extends ConsumerStatefulWidget {
++  const _ProtectedHome();
++  @override
++  ConsumerState<_ProtectedHome> createState() => _ProtectedHomeState();
++}
++class _ProtectedHomeState extends ConsumerState<_ProtectedHome> {
++  bool opened = false;
++  @override
++  Widget build(BuildContext context) {
++    if (!ref.watch(isAppLockedProvider)) opened = true;
++    return opened ? const HomeStartupGate(child: BeeApp()) : const SizedBox.shrink();
++  }
++}
 diff --git a/lib/pages/account/account_detail_page.dart b/lib/pages/account/account_detail_page.dart
 index 965678f2..5f5511d1 100644
 --- a/lib/pages/account/account_detail_page.dart
@@ -93,7 +252,7 @@ index 965678f2..5f5511d1 100644
                        BeeIconButton(
                            label: l.commonMore,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..de01db00 100644
+index 6228e119..c1b205f7 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
 @@ -1,3 +1,5 @@
@@ -167,7 +326,7 @@ index 6228e119..de01db00 100644
            ]),
 -      Expanded(child: _buildAccountsBody(context)),
 +      Expanded(child: plus.PlusMaster(hint: l.accountsTitle,
-+        selectionKey: (_assetAccountFilter, visible?.map((a) => a.id).join(',')),
++        validSelections: {for (final a in visible ?? <db.Account>[]) (a.id, a.syncId)},
 +        single: first == null,
 +        placeholder: first == null ? null : AccountDetailPage(
 +          key: ValueKey((first.id, first.syncId, first.updatedAt)), account: first, embedded: true),
@@ -199,7 +358,7 @@ index 40a97e8c..80ae5069 100644
      }
    }
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
-index 927a9bc2..d880e716 100644
+index 927a9bc2..9bf15e74 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
 +++ b/lib/pages/account/overview/bindings/account_overview.dart
 @@ -32,7 +32,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
@@ -217,7 +376,7 @@ index 927a9bc2..d880e716 100644
    }) {
 +    final show = plus.DetailScope.of(context);
 +    if (show != null) {
-+      show((account.id, expandStatement), AccountDetailPage(account: account, initialExpandStatement: expandStatement));
++      show((account.id, account.syncId), AccountDetailPage(account: account, initialExpandStatement: expandStatement));
 +      return;
 +    }
      Navigator.of(context).push(
@@ -417,7 +576,7 @@ index 2952a8c9..5ffe5668 100644
                  label: l.commonSettings,
                  icon: const BeeLineIcon('Settings2'),
 diff --git a/lib/pages/shared/navigation/ledger_tab_bar.dart b/lib/pages/shared/navigation/ledger_tab_bar.dart
-index e9dee5a9..e3eee5f4 100644
+index e9dee5a9..c6edb437 100644
 --- a/lib/pages/shared/navigation/ledger_tab_bar.dart
 +++ b/lib/pages/shared/navigation/ledger_tab_bar.dart
 @@ -15,6 +15,7 @@ import '../widgets/feature_dot.dart';
@@ -448,7 +607,7 @@ index e9dee5a9..e3eee5f4 100644
            left: 16,
            right: 16,
            bottom: bottomPadding + 12,
-@@ -91,7 +93,8 @@ class LedgerTabBar extends ConsumerWidget {
+@@ -91,25 +93,26 @@ class LedgerTabBar extends ConsumerWidget {
                            child: SkinAnimationScope(
                                child:
                                    skin!.tabBarBuilder!(primaryColor, isDark)))),
@@ -456,17 +615,88 @@ index e9dee5a9..e3eee5f4 100644
 +                Flex(
 +                  direction: vertical ? Axis.vertical : Axis.horizontal,
                    children: [
-                     _buildTabItem(0, Icons.receipt_long_outlined,
+-                    _buildTabItem(0, Icons.receipt_long_outlined,
++                    _buildTabItem(context, 0, Icons.receipt_long_outlined,
                          Icons.receipt_long, l10n.tabHome, inactiveColor),
-@@ -122,7 +125,7 @@ class LedgerTabBar extends ConsumerWidget {
+-                    _buildTabItem(
++                    _buildTabItem(context,
+                         1,
+                         Icons.pie_chart_outline_rounded,
+                         Icons.pie_chart_rounded,
+                         l10n.tabInsights,
+                         inactiveColor),
+                     // 中间记账按钮（作为 Tab 样式）
+-                    _buildCenterTabItem(inactiveColor),
+-                    _buildTabItem(
++                    _buildCenterTabItem(context, inactiveColor),
++                    _buildTabItem(context,
+                         2,
+                         Icons.account_balance_wallet_outlined,
+                         Icons.account_balance_wallet,
+                         l10n.tabAssets,
+                         inactiveColor),
+-                    _buildAvatarTabItem(
++                    _buildAvatarTabItem(context,
+                         3, l10n.tabMine, inactiveColor, avatarPath),
+                   ],
+                 ),
+@@ -122,9 +125,9 @@ class LedgerTabBar extends ConsumerWidget {
    }
  
    EdgeInsets get _tabPadding => EdgeInsets.symmetric(
 -      horizontal: l10n.localeName == 'ru' ? 4 : 18, vertical: 6);
 +      horizontal: vertical ? 3 : l10n.localeName == 'ru' ? 4 : 18, vertical: vertical ? 3 : 6);
  
-   Widget _buildTabItem(int index, IconData icon, IconData activeIcon,
+-  Widget _buildTabItem(int index, IconData icon, IconData activeIcon,
++  Widget _buildTabItem(BuildContext context, int index, IconData icon, IconData activeIcon,
        String label, Color inactiveColor,
+       {String? dotAnchor}) {
+     final isActive = index == currentIndex;
+@@ -165,7 +168,7 @@ class LedgerTabBar extends ConsumerWidget {
+                   maxLines: 1,
+                   overflow: TextOverflow.ellipsis,
+                   softWrap: false,
+-                  textScaler: TextScaler.noScaling,
++                  textScaler: vertical ? MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2) : TextScaler.noScaling,
+                   style: TextStyle(
+                     fontSize: 10,
+                     color: isActive ? primaryColor : inactiveColor,
+@@ -180,7 +183,7 @@ class LedgerTabBar extends ConsumerWidget {
+     );
+   }
+ 
+-  Widget _buildCenterTabItem(Color inactiveColor) {
++  Widget _buildCenterTabItem(BuildContext context, Color inactiveColor) {
+     return Expanded(
+       child: GestureDetector(
+         key: centerButtonKey,
+@@ -201,7 +204,7 @@ class LedgerTabBar extends ConsumerWidget {
+                 maxLines: 1,
+                 overflow: TextOverflow.ellipsis,
+                 softWrap: false,
+-                textScaler: TextScaler.noScaling,
++                textScaler: vertical ? MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2) : TextScaler.noScaling,
+                 style: TextStyle(
+                   fontSize: 10,
+                   color: inactiveColor,
+@@ -215,7 +218,7 @@ class LedgerTabBar extends ConsumerWidget {
+     );
+   }
+ 
+-  Widget _buildAvatarTabItem(
++  Widget _buildAvatarTabItem(BuildContext context,
+       int index, String label, Color inactiveColor, String? avatarPath) {
+     final isActive = index == currentIndex;
+     Widget iconWidget;
+@@ -270,7 +273,7 @@ class LedgerTabBar extends ConsumerWidget {
+                   maxLines: 1,
+                   overflow: TextOverflow.ellipsis,
+                   softWrap: false,
+-                  textScaler: TextScaler.noScaling,
++                  textScaler: vertical ? MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2) : TextScaler.noScaling,
+                   style: TextStyle(
+                     fontSize: 10,
+                     color: isActive ? primaryColor : inactiveColor,
 diff --git a/lib/pages/shared/scaffold/widgets/page_scaffold.dart b/lib/pages/shared/scaffold/widgets/page_scaffold.dart
 index 97e67b34..8761072c 100644
 --- a/lib/pages/shared/scaffold/widgets/page_scaffold.dart
@@ -494,7 +724,7 @@ index 97e67b34..8761072c 100644
    }
  }
 diff --git a/lib/pages/shared/selectors/account_selector.dart b/lib/pages/shared/selectors/account_selector.dart
-index 382b284f..a5577528 100644
+index 382b284f..4e72d1e2 100644
 --- a/lib/pages/shared/selectors/account_selector.dart
 +++ b/lib/pages/shared/selectors/account_selector.dart
 @@ -1,3 +1,4 @@
@@ -542,7 +772,15 @@ index 382b284f..a5577528 100644
      widget.onAccountSelected(accountId);
  
      // 只记录使用，不立即更新排序（下次加载时才生效）
-@@ -219,7 +232,8 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+@@ -212,6 +225,7 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+           onSelected: (_) {});
+     }
+ 
++    final mask = ref.watch(hideAmountsProvider);
+     final sortedAccounts = _getSortedAccounts();
+     if (widget.expandedPicker) {
+       final l10n = AppLocalizations.of(context);
+@@ -219,9 +233,10 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
            accounts: sortedAccounts
                .map((a) => BeeAccountChoice(
                    id: '${a.id}',
@@ -550,8 +788,11 @@ index 382b284f..a5577528 100644
 +                  name: widget.onSettlement != null && a.currency != widget.filterCurrency
 +                      ? '${a.name} · ${a.currency} ${plus.tr(context, "结算", "settlement", "結算")}' : a.name,
                    currency: a.currency,
-                   balance: _balances.containsKey(a.id)
+-                  balance: _balances.containsKey(a.id)
++                  balance: mask ? '••••' : _balances.containsKey(a.id)
                        ? '${getCurrencySymbol(a.currency)}${_balances[a.id]!.toStringAsFixed(2)}'
+                       : '',
+                   detail: a.hidden
 diff --git a/lib/pages/shared/transactions/bindings/transaction_tile.dart b/lib/pages/shared/transactions/bindings/transaction_tile.dart
 index 8d930d43..f5a33482 100644
 --- a/lib/pages/shared/transactions/bindings/transaction_tile.dart
@@ -571,8 +812,39 @@ index 8d930d43..f5a33482 100644
              : openDetailsOnTap
                  ? openDetails
                  : () async {
+diff --git a/lib/pages/shared/transactions/transaction_list_item.dart b/lib/pages/shared/transactions/transaction_list_item.dart
+index 2d3ee4d0..cd66caa4 100644
+--- a/lib/pages/shared/transactions/transaction_list_item.dart
++++ b/lib/pages/shared/transactions/transaction_list_item.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'dart:async';
+ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+@@ -114,10 +115,11 @@ class TransactionListItem extends ConsumerWidget {
+     final foreign = currencyCode != null &&
+         currencyCode!.isNotEmpty &&
+         currencyCode!.toUpperCase() != base.toUpperCase();
++    final safeTitle = plus.displayNote(title, hidden);
+     final composed = composeTransactionRowTitle(
+         mode: ref.watch(noteDisplayModeProvider),
+         categoryName: categoryName,
+-        title: title);
++        title: safeTitle);
+     final value = isTransfer
+         ? (transferDirection == -1 ? -amount : amount)
+         : (isExpense ? -amount : amount);
+@@ -133,7 +135,7 @@ class TransactionListItem extends ConsumerWidget {
+       horizontalInset: horizontalInset,
+       title: composed.primary,
+       note: composed.parenNote,
+-      detailsNote: title.isEmpty ? null : title,
++      detailsNote: safeTitle.isEmpty ? null : safeTitle,
+       labels: transactionRowLabels(context),
+       amount: money,
+       hidden: hidden,
 diff --git a/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart b/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart
-index a9b6dbe1..dbbbe1f7 100644
+index a9b6dbe1..9073a5ac 100644
 --- a/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart
 +++ b/lib/pages/transaction/detail/bindings/transaction_detail_controls.dart
 @@ -1,3 +1,4 @@
@@ -580,7 +852,19 @@ index a9b6dbe1..dbbbe1f7 100644
  import 'dart:io';
  
  import '../../../../utils/account_type_utils.dart';
-@@ -128,7 +129,7 @@ class _TransactionDetailControlsState
+@@ -79,6 +80,11 @@ class _TransactionDetailControlsState
+         _refresh();
+         return;
+       }
++      if (ref.read(hideAmountsProvider) &&
++          (action == 'receipt' || (action != 'move' && plus.displayNote(data.row.t.note ?? '', true) != (data.row.t.note ?? '')))) {
++        showBeeToast(context, l.v4AmountsShow, tone: BeeTone.warning);
++        return;
++      }
+       if (action != 'receipt' && !data.canWrite) {
+         throw StateError(l.commonFailed);
+       }
+@@ -128,7 +134,7 @@ class _TransactionDetailControlsState
          body: Column(children: [
        BeePageHeader(
            title: l.v4TransactionDetailTitle,
@@ -589,8 +873,29 @@ index a9b6dbe1..dbbbe1f7 100644
            actions: [
              BeeIconButton(
                  label: hidden ? l.v4AmountsShow : l.v4AmountsHide,
+@@ -183,8 +189,9 @@ class _TransactionDetailControlsState
+         ? null
+         : CategoryUtils.getDisplayName(data.parentCategory!.name, context,
+             kind: tx.type);
+-    final title = tx.note?.isNotEmpty == true
+-        ? tx.note!
++    final note = tx.note == null ? null : plus.displayNote(tx.note!, hidden);
++    final title = note != null && note.isNotEmpty
++        ? note
+         : isTransfer
+             ? l.transferTitle
+             : categoryName;
+@@ -294,7 +301,7 @@ class _TransactionDetailControlsState
+       snapshotRate: rate == null
+           ? null
+           : '1 ${data.currency} ≈ ${rate.toStringAsPrecision(6)} ${data.baseCurrency}',
+-      note: tx.note,
++      note: note,
+       noteLabel: l.exportCsvHeaderNote,
+       tags: tags,
+       tagsLabel: l.transactionReceiptTags,
 diff --git a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
-index 59ca9a31..39d4cef8 100644
+index 59ca9a31..546e162f 100644
 --- a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
 +++ b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
 @@ -1,3 +1,4 @@
@@ -622,7 +927,7 @@ index 59ca9a31..39d4cef8 100644
        _pickedCurrency =
            picked.toUpperCase() == base ? null : picked.toUpperCase();
        // 换币种后隐含/手改汇率作废,重新带有效汇率
-@@ -763,8 +767,36 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -763,8 +767,41 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
      // v30:折本位币快照。外币且汇率无效 → 阻断(L8)。
      final txCurrency = _txCurrency();
      final ledgerBase = ref.read(currentLedgerCurrencyProvider);
@@ -634,6 +939,11 @@ index 59ca9a31..39d4cef8 100644
 +      try {
 +        final repo = ref.read(repositoryProvider);
 +        final rate = _rateManuallySet ? _rateStr : ref.read(effectiveRatesForLedgerProvider).asData?.value[txCurrency]?.rate;
++        if (ref.read(hideAmountsProvider)) {
++          setState(() => _isSubmitting = false);
++          showBeeToast(context, AppLocalizations.of(context).v4AmountsShow, tone: BeeTone.warning);
++          return;
++        }
 +        settlement = await charge.confirm(context, total.abs(), rate, widget.transactionKind == 'income');
 +        if (settlement == null || !mounted) {
 +          if (mounted) setState(() => _isSubmitting = false);
@@ -660,7 +970,7 @@ index 59ca9a31..39d4cef8 100644
        nativeAmount = total.abs();
      } else {
        final rate = _currentRate();
-@@ -789,9 +821,10 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -789,9 +826,10 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
      SystemSound.play(SystemSoundType.click);
      try {
        await widget.onSubmit((
@@ -673,7 +983,7 @@ index 59ca9a31..39d4cef8 100644
          date: _date,
          accountId: _selectedAccountId,
          tagIds: _selectedTagIds,
-@@ -800,7 +833,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -800,7 +838,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
          excludeFromBudget: (widget.transactionKind == 'expense' ||
                  widget.transactionKind == 'transfer') &&
              _excludeFromBudget,
@@ -682,7 +992,7 @@ index 59ca9a31..39d4cef8 100644
          nativeAmount: nativeAmount,
        ));
      } catch (_) {
-@@ -1087,9 +1120,21 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1087,9 +1125,21 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                ledgerId: widget.ledgerId,
                filterCurrency: _txCurrency(),
                pinnedAccountId: widget.initialAccountId,
@@ -704,7 +1014,7 @@ index 59ca9a31..39d4cef8 100644
                    _selectedAccountId = id;
                    _selectedAccountCurrency = null;
                  });
-@@ -1262,7 +1307,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1262,7 +1312,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
            account: accountsEnabled
                ? RecordingAccountControl(
                    key: const ValueKey('recording-account'),
@@ -713,7 +1023,7 @@ index 59ca9a31..39d4cef8 100644
                    onTap: _pickCardAccount,
                    fontSize: narrow ? 11 : 12,
                    icon: account == null
-@@ -1336,7 +1381,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1336,7 +1386,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                    ? _buildCurrencySection(context,
                        compactInline: compactConversion)
                    : null);
@@ -729,7 +1039,7 @@ index 59ca9a31..39d4cef8 100644
                amount: amountCard,
                details: details,
                category: widget.categorySection ?? const SizedBox.shrink(),
-@@ -1369,7 +1421,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1369,7 +1426,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                        ? l10n.commonSave
                        : widget.blockedSubmitLabel ??
                            l10n.v4RecordingSelectCategory,
@@ -738,6 +1048,59 @@ index 59ca9a31..39d4cef8 100644
          }),
        ),
      );
+diff --git a/lib/pages/transaction/recording/bindings/note_picker_dialog.dart b/lib/pages/transaction/recording/bindings/note_picker_dialog.dart
+index 760989c9..2939d923 100644
+--- a/lib/pages/transaction/recording/bindings/note_picker_dialog.dart
++++ b/lib/pages/transaction/recording/bindings/note_picker_dialog.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+@@ -66,6 +67,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
+ 
+   @override
+   Widget build(BuildContext context) {
++    final mask = ref.watch(hideAmountsProvider);
+     final l10n = AppLocalizations.of(context);
+ 
+     if (widget.useV4) {
+@@ -87,7 +89,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
+                                   children: _notes
+                                       .map((item) => ActionChip(
+                                           label: Text(
+-                                              '${item.note} · ${item.usageCount}',
++                                              '${plus.displayNote(item.note, mask)} · ${item.usageCount}',
+                                               maxLines: 2,
+                                               overflow: TextOverflow.ellipsis),
+                                           side: BorderSide.none,
+@@ -97,7 +99,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
+                                               borderRadius:
+                                                   BorderRadius.circular(12)),
+                                           onPressed: () {
+-                                            widget.onNotePicked(item.note);
++                                            widget.onNotePicked(plus.reusableNote(item.note));
+                                             Navigator.pop(context);
+                                           }))
+                                       .toList())))),
+@@ -152,7 +154,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
+                     children: _notes.map((item) {
+                       return InkWell(
+                         onTap: () {
+-                          widget.onNotePicked(item.note);
++                          widget.onNotePicked(plus.reusableNote(item.note));
+                           Navigator.pop(context);
+                         },
+                         borderRadius: BorderRadius.circular(16),
+@@ -172,7 +174,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
+                             mainAxisSize: MainAxisSize.min,
+                             children: [
+                               Text(
+-                                item.note,
++                                plus.displayNote(item.note, mask),
+                                 style: TextStyle(
+                                   fontSize: 13,
+                                   color: BeeTokens.textSecondary(context),
 diff --git a/lib/pages/transaction/search_page.dart b/lib/pages/transaction/search_page.dart
 index db4bd4fe..a2dcfe8c 100644
 --- a/lib/pages/transaction/search_page.dart
@@ -765,6 +1128,31 @@ index db4bd4fe..a2dcfe8c 100644
                  ]))));
    }
  }
+diff --git a/lib/pages/transaction/transaction_editor_page.dart b/lib/pages/transaction/transaction_editor_page.dart
+index b6049ed3..1d1a60c8 100644
+--- a/lib/pages/transaction/transaction_editor_page.dart
++++ b/lib/pages/transaction/transaction_editor_page.dart
+@@ -1,3 +1,4 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
+ import 'dart:async';
+ 
+ import '../shared/scaffold/widgets/page_scaffold.dart';
+@@ -175,6 +176,15 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
+         ? 4
+         : ref.watch(recordingCategoryColumnsProvider
+             .select((preference) => preference.valueOrNull ?? 4));
++    final original = widget.initialNote ?? '';
++    if (ref.watch(hideAmountsProvider) && plus.displayNote(original, true) != original) {
++      return V4PageScaffold(body: SafeArea(child: Column(children: [
++        const Align(alignment: Alignment.centerLeft, child: BackButton()),
++        Expanded(child: Center(child: TextButton.icon(icon: const Icon(Icons.visibility),
++          onPressed: () => ref.read(hideAmountsProvider.notifier).state = false,
++          label: Text(l10n.v4AmountsShow))))
++      ])));
++    }
+     return Theme(
+       data: theme.copyWith(
+           textButtonTheme: TextButtonThemeData(
 diff --git a/packages/beecount_business_ui/lib/src/recording/recording_components.dart b/packages/beecount_business_ui/lib/src/recording/recording_components.dart
 index aac2fbb3..ab924001 100644
 --- a/packages/beecount_business_ui/lib/src/recording/recording_components.dart

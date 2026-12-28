@@ -74,30 +74,32 @@ class _ExchangeState extends State<Exchange> {
               ? null
               : (v) => setState(() => net = v!))
     ]);
-    return Scaffold(
-        appBar: AppBar(
-            title: Text(t('仅试算，不入账', 'Preview only · no posting', '僅試算，不入帳'))),
-        body: SafeArea(
-            child: ListView(padding: const EdgeInsets.all(16), children: [
-          LayoutBuilder(
-              builder: (c, b) => Flex(
-                      direction: features.value.layout &&
-                              const Breakpoints().resolve(c, b) !=
-                                  WindowClass.compact
-                          ? Axis.horizontal
-                          : Axis.vertical,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final pane in [left, right])
-                          SizedBox(
-                              width: features.value.layout &&
-                                      const Breakpoints().resolve(c, b) !=
-                                          WindowClass.compact
-                                  ? b.maxWidth / 2
-                                  : b.maxWidth,
-                              child: pane)
-                      ])),
-          SelectableText(result())
-        ])));
+    return RouteGuard(
+        child: Scaffold(
+            appBar: AppBar(
+                title:
+                    Text(t('仅试算，不入账', 'Preview only · no posting', '僅試算，不入帳'))),
+            body: SafeArea(
+                child: ListView(padding: const EdgeInsets.all(16), children: [
+              LayoutBuilder(
+                  builder: (c, b) => Flex(
+                          direction: features.value.layout &&
+                                  const Breakpoints().resolve(c, b) !=
+                                      WindowClass.compact
+                              ? Axis.horizontal
+                              : Axis.vertical,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final pane in [left, right])
+                              SizedBox(
+                                  width: features.value.layout &&
+                                          const Breakpoints().resolve(c, b) !=
+                                              WindowClass.compact
+                                      ? b.maxWidth / 2
+                                      : b.maxWidth,
+                                  child: pane)
+                          ])),
+              SelectableText(result())
+            ]))));
   }
 }

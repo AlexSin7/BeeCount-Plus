@@ -1,5 +1,5 @@
 diff --git a/ios/Runner/AppDelegate.swift b/ios/Runner/AppDelegate.swift
-index f8ec4719..a4d557bf 100644
+index f8ec4719..671677a3 100644
 --- a/ios/Runner/AppDelegate.swift
 +++ b/ios/Runner/AppDelegate.swift
 @@ -8,11 +8,21 @@ import UserNotifications
@@ -42,7 +42,7 @@ index f8ec4719..a4d557bf 100644
      if #available(iOS 16.0, *) {
        UNUserNotificationCenter.current().setBadgeCount(0) { error in
          if let error = error {
-@@ -92,3 +101,110 @@ import UserNotifications
+@@ -92,3 +101,117 @@ import UserNotifications
      completionHandler()
    }
  }
@@ -118,6 +118,13 @@ index f8ec4719..a4d557bf 100644
 +      }
 +    }
 +    if #available(iOS 27.1, *) {
++      for region in reservedRegions(kind: .division) where region.isActive {
++        // A fold can be a zero-width line. Send it separately from occlusions.
++        let r = region.frame
++        if r.width > 0 || r.height > 0 {
++          values += [-3, r.minX, r.minY, r.maxX, r.maxY]
++        }
++      }
 +      for region in reservedRegions(kind: .occlusion) {
 +        let rect = region.frame.intersection(bounds)
 +        if !rect.isEmpty { values += [rect.minX, rect.minY, rect.maxX, rect.maxY] }
