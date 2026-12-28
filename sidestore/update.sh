@@ -12,7 +12,7 @@ state="$HOME/Library/Application Support/LedgerLabFeed"
 python3 sidestore/feed.py verify
 scripts/check_licenses.sh
 ipa="artifacts/phone-$version-$build/LedgerLab-$version.ipa"
-if [[ ! -f $ipa ]]; then sidestore/build.sh "$version" "$build"; fi
+python3 scripts/release_check.py "$version" "$build"
 python3 sidestore/feed.py stage "$ipa" "$notes"
 (cd .run/feed && "$cli" deploy)
 python3 sidestore/feed.py verify

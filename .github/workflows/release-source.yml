@@ -1,0 +1,60 @@
+name: 发布核验后的源码归档
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已审核并推送的正式版本标签（vX.Y.Z）
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main' && github.repository == 'AlexSin7/BeeCount-Plus'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 只接受主线已有的轻量标签
+        run: |
+          set -euo pipefail
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$sha" HEAD
+          git switch --detach "$sha"
+          git submodule update --init upstream/BeeCount
+          scripts/prepare_public_source.sh
+          scripts/verify_public_source.sh "artifacts/source-$sha.zip"
+          echo "REV=$sha" >> "$GITHUB_ENV"
+      - name: 校验远端标签并只发布源码
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=$GITHUB_REPOSITORY
+          [[ $(gh api "repos/$repo" --jq .visibility) == public ]]
+          [[ $(gh api "repos/$repo/git/ref/tags/$TAG" --jq .object.sha) == "$REV" ]]
+          file="artifacts/source-$REV.zip"
+          digest=$(sha256sum "$file" | cut -d' ' -f1)
+          existing=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG\") | .id")
+          if [[ -z $existing ]]; then
+            gh release create "$TAG" --verify-tag --draft --title "BeeCount Plus 源码 $TAG" --notes "非官方扩展，含上游。Flutter 3.27.3。提交 $REV。SHA-256 $digest"
+            existing=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          fi
+          [[ $existing =~ ^[0-9]+$ ]]
+          url="repos/$repo/releases/$existing"
+          if [[ $(gh api "$url" --jq '.assets|length') == 0 ]]; then
+            [[ $(gh api "$url" --jq .draft) == true ]]
+            gh release upload "$TAG" "$file"
+          fi
+          gh api "$url" | jq -e --arg d "sha256:$digest" --arg n "${file##*/}" '(.assets|length)==1 and .assets[0].digest==$d and .assets[0].name==$n and .assets[0].state=="uploaded"'
+          if [[ $(gh api "$url" --jq .draft) == true ]]; then
+            gh api -X PATCH "$url" -F draft=false -f make_latest=legacy -f body="非官方社区扩展。源码含锁定上游及补丁。Flutter 3.27.3。提交 $REV。SHA-256 $digest" --silent
+          fi
+          gh api "repos/$repo/releases/tags/$TAG" | jq -e --arg d "sha256:$digest" '.draft==false and .assets[0].digest==$d'
