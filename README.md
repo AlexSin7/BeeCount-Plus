@@ -18,6 +18,8 @@
 
 ## 获取完整源码
 
+本机和云电脑请先阅读[双端协作说明](docs/DUAL_DEV.md)。两端共用 `origin/main`，用独立功能分支交接。
+
 [0.1.9 源码与历史版本索引](docs/RELEASES.md) · [公开发行页](https://github.com/AlexSin7/BeeCount-Plus/releases/tag/v0.1.9)。仅公开源码，个人安装包单独保存。
 
 0.1.9 完整源码 ZIP 的 SHA-256 为 `6dbd8fe29d4ccb202ecf47d3f7cbf75b8a84061e3c3a1e76efd3f8596fb933e7`。校验对象为 Release 中的 `source-7b70054377c6b2eca805e998d98115b4d81b5569.zip`。
