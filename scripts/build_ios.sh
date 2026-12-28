@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/common"
 scripts/bootstrap.sh
+if ! git -C "$app" apply -R --check "$root/patches/ios-scene.patch" 2>/dev/null; then
+  git -C "$app" apply "$root/patches/ios-scene.patch"
+fi
 cd "$app"
 flutter build ios --release --no-codesign --no-pub --config-only
 cd ios
