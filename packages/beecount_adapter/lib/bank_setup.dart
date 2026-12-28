@@ -81,105 +81,189 @@ extension BankSetup on GroupStore {
       });
 }
 
+// UI factories are supplied by BeeCount so the extension has no host dependency.
+typedef BankFormStyle = ({
+  Widget Function(String title, Widget content, Widget save) page,
+  Widget Function(List<Widget> children) section,
+  Widget Function(List<Widget> children) body,
+  Widget Function(String title, String subtitle, VoidCallback? tap) menu,
+  Widget Function(Key key, String label, TextEditingController controller,
+      String? code, VoidCallback? remove, String? error) field,
+  Widget Function(VoidCallback? save) save,
+  Widget bank,
+  String nameLabel,
+  String balanceLabel,
+  String Function(String code) currency,
+  Future<String?> Function(BuildContext context, String title,
+      List<String> codes, String current) pick,
+  Future<bool> Function(
+      BuildContext context, String title, String lines) confirm,
+});
+
 class BankWizard extends StatefulWidget {
-  const BankWizard({super.key});
+  final BankFormStyle Function(BuildContext) style;
+  final bool Function(BankPlan) duplicate;
+  const BankWizard({super.key, required this.style, required this.duplicate});
   @override
   State<BankWizard> createState() => _BankWizardState();
 }
 
 class _BankWizardState extends State<BankWizard> {
-  String name = '', record = 'CNY', display = 'CNY';
-  final amounts = {'CNY': '', 'HKD': ''};
-  String? error;
+  final name = TextEditingController();
+  final amounts = {
+    for (final code in ['CNY', 'HKD']) code: TextEditingController()
+  };
+  final errors = <String, String>{};
+  String record = 'CNY', display = 'CNY';
+  bool busy = false;
   String t(String a, String b, String c) => tr(context, a, b, c);
   @override
+  void dispose() {
+    name.dispose();
+    for (final ctrl in amounts.values) {
+      ctrl.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> choose(
+      String title, String? selected, void Function(String) update) async {
+    if (busy) return;
+    final options = selected == null
+        ? digits.keys.where((c) => !amounts.containsKey(c)).toList()
+        : amounts.keys.toList();
+    FocusScope.of(context).unfocus();
+    setState(() => busy = true);
+    try {
+      final code = await widget
+          .style(context)
+          .pick(context, title, options, selected ?? '');
+      if (mounted && code != null && options.contains(code)) {
+        setState(() {
+          update(code);
+          errors.clear();
+        });
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> save() async {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    errors.clear();
+    if (name.text.trim().isEmpty || name.text.trim().length > 40)
+      errors['name'] =
+          t('请输入 1 至 40 个字符', 'Enter 1–40 characters', '請輸入 1 至 40 個字元');
+    for (final e in amounts.entries) {
+      try {
+        final n = minor(e.key, e.value.text.trim());
+        if (nativeMinor(e.key, double.parse(decimal(n, scale(e.key)))) != n)
+          throw const FormatException();
+      } on FormatException {
+        final d = scale(e.key);
+        errors[e.key] = t(
+            '请填写余额，最多 $d 位小数，无余额填 0。',
+            'Enter a balance with up to $d decimals, or 0.',
+            '請填寫餘額，最多 $d 位小數，無餘額填 0。');
+      }
+    }
+    if (errors.isNotEmpty) {
+      setState(() {});
+      return;
+    }
+    final plan = BankPlan(
+        name.text, amounts.map((k, v) => MapEntry(k, v.text)), record, display);
+    if (widget.duplicate(plan)) {
+      setState(() => errors['name'] = t('名称重复，请关联已有账户。',
+          'Name in use. Link existing accounts.', '名稱重複，請關聯已有帳戶。'));
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final lines = plan.rows
+          .map((r) =>
+              '${r.name}   ${decimal(nativeMinor(r.code, r.opening), scale(r.code))}')
+          .join('\n');
+      final ok = await widget.style(context).confirm(context,
+          t('确认创建以下账户？', 'Create these accounts?', '確認建立以下帳戶？'), lines);
+      if (mounted && ok) Navigator.pop(context, plan);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    Widget choice(String label, String selected, ValueChanged<String> change) =>
-        DropdownButtonFormField<String>(
-            value: selected,
-            decoration: InputDecoration(labelText: label),
-            items: [
-              for (final code in amounts.keys)
-                DropdownMenuItem(value: code, child: Text(code))
-            ],
-            onChanged: (code) => setState(() => change(code!)));
-    return AlertDialog(
-        scrollable: true,
-        title: Text(t('新建多币种银行卡', 'New multi-currency bank', '新增多幣別銀行卡')),
-        content: SizedBox(
-            width: 420,
-            child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(t(
-                      '每个币种会创建一个独立银行账户。已有账户请改用「新建分组」。',
-                      'Creates one bank account per currency. Use New group for existing accounts.',
-                      '每個幣別會新增一個銀行帳戶。已有帳戶請使用「新增群組」。')),
-                  TextFormField(
-                      key: const Key('bank-name'),
-                      decoration: InputDecoration(
-                          labelText: t('银行名称', 'Bank name', '銀行名稱')),
-                      maxLength: 40,
-                      onChanged: (v) => name = v),
-                  for (final code in amounts.keys)
-                    TextFormField(
-                        key: ValueKey('opening-$code'),
-                        initialValue: amounts[code],
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true, signed: true),
-                        decoration: InputDecoration(
-                            labelText:
-                                '$code · ${t("初始余额", "Opening balance", "初始餘額")}',
-                            suffixIcon: IconButton(
-                                icon: const Icon(Icons.remove_circle_outline),
-                                onPressed: amounts.length <= 1
-                                    ? null
-                                    : () => setState(() {
-                                          amounts.remove(code);
-                                          if (record == code)
-                                            record = amounts.keys.first;
-                                          if (display == code)
-                                            display = amounts.keys.first;
-                                        }))),
-                        onChanged: (v) => amounts[code] = v),
-                  if (amounts.length < digits.length)
-                    DropdownButton<String>(
-                        hint: Text(t('＋ 添加币种', '＋ Add currency', '＋ 新增幣別')),
-                        items: [
-                          for (final c in digits.keys
-                              .where((k) => !amounts.containsKey(k)))
-                            DropdownMenuItem(value: c, child: Text(c))
-                        ],
-                        onChanged: (v) => setState(() => amounts[v!] = '')),
-                  choice(t('默认记账币种', 'Default entry', '預設記帳幣別'), record,
-                      (v) => record = v),
-                  choice(t('展示币种', 'Display currency', '顯示幣別'), display,
-                      (v) => display = v),
-                  if (error != null)
-                    Text(error!,
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error))
-                ])),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(MaterialLocalizations.of(context).cancelButtonLabel)),
-          FilledButton(
-              key: const Key('bank-commit'),
-              onPressed: () {
-                try {
-                  final plan = BankPlan(name, amounts, record, display);
-                  Navigator.pop(context, plan);
-                } on FormatException {
-                  setState(() => error = t(
-                      '填写名称及至少两种余额，无余额填 0，核对小数位。',
-                      'Enter a name and at least two balances. Enter 0 explicitly and check decimal places.',
-                      '填寫名稱及至少兩種餘額，無餘額填 0，核對小數位。'));
-                }
-              },
-              child: Text(t('创建账户', 'Create accounts', '建立帳戶')))
-        ]);
+    final ui = widget.style(context);
+    final add = t('添加币种', 'Add currency', '新增幣別');
+    final entry = t('默认记账币种', 'Default entry currency', '預設記帳幣別');
+    final show = t('展示币种', 'Display currency', '顯示幣別');
+    final basics = ui.section([
+      ui.field(const Key('bank-name'), ui.nameLabel, name, null, null,
+          errors['name']),
+      const SizedBox(height: 10),
+      ui.menu(entry, ui.currency(record),
+          () => choose(entry, record, (c) => record = c)),
+      const Divider(height: 1),
+      ui.menu(show, ui.currency(display),
+          () => choose(show, display, (c) => display = c))
+    ]);
+    final balances = ui.section([
+      for (final e in amounts.entries) ...[
+        ui.field(
+            ValueKey('opening-${e.key}'),
+            '${ui.currency(e.key)} · ${ui.balanceLabel}',
+            e.value,
+            e.key,
+            amounts.length <= 2
+                ? null
+                : () => setState(() {
+                      amounts.remove(e.key);
+                      errors.remove(e.key);
+                      if (record == e.key) record = amounts.keys.first;
+                      if (display == e.key) display = amounts.keys.first;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        e.value.dispose();
+                      });
+                    }),
+            errors[e.key]),
+        const SizedBox(height: 10)
+      ],
+      if (amounts.length < digits.length)
+        KeyedSubtree(
+            key: const Key('bank-add-code'),
+            child: ui.menu(
+                add,
+                t('每个币种独立记录余额', 'Separate balance per currency', '每個幣別獨立記錄餘額'),
+                () => choose(
+                    add, null, (c) => amounts[c] = TextEditingController())))
+    ]);
+    final intro = ui.section([
+      ui.bank,
+      const SizedBox(height: 8),
+      Text(
+          t(
+              '每个币种将创建一个银行卡账户。已有账户请使用「新建分组」。',
+              'One bank account per currency. Use New group to link existing accounts.',
+              '每個幣別將建立一個銀行卡帳戶。已有帳戶請使用「新增群組」。'),
+          style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor))
+    ]);
+    final body = LayoutBuilder(builder: (c, b) {
+      final wide = features.value.layout &&
+          b.maxWidth >= 720 &&
+          b.maxHeight >= 320 &&
+          MediaQuery.textScalerOf(c).scale(16) <= 20;
+      return wide
+          ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: ui.body([intro, basics])),
+              Expanded(child: ui.body([balances]))
+            ])
+          : ui.body([intro, basics, balances]);
+    });
+    return ui.page(t('新建多币种银行卡', 'New multi-currency bank', '新增多幣別銀行卡'), body,
+        ui.save(busy ? null : save));
   }
 }
 

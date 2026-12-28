@@ -604,12 +604,48 @@ void main() {
         await t.enterText(f, field.value);
         await t.pump();
       }
-      await t.tap(find.byKey(const Key('bank-commit')));
+      expect(find.byType(BankWizard), findsOneWidget);
+      expect(find.byType(BeeField), findsNWidgets(3));
+      final save = find.byKey(const Key('bank-commit'));
+      expect(t.widget<BeeButton>(save).label, l.commonSave);
+      await t.tap(find.byKey(const Key('bank-add-code')));
       await wait();
+      await t.tap(find.textContaining('(USD)').first);
+      await wait();
+      expect(find.byKey(const Key('opening-USD')), findsOneWidget);
+      await t.tap(save);
+      await wait();
+      expect(find.byType(BeeDialog), findsNothing);
       await t.tap(find
           .descendant(
-              of: find.byType(AlertDialog), matching: find.byType(TextButton))
-          .last);
+              of: find.byKey(const Key('opening-USD')),
+              matching: find.byType(IconButton))
+          .first);
+      await wait();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await wait();
+      for (final width in [390.0, 951.0]) {
+        t.view.physicalSize = Size(width, width == 390 ? 844 : 669);
+        await wait();
+        expect(find.text('10000'), findsOneWidget);
+        expect(find.text('5000'), findsOneWidget);
+        expect(save.hitTestable(), findsOneWidget);
+        if (const bool.fromEnvironment('FORM_CAPTURE'))
+          await expectLater(find.byType(BankWizard),
+              matchesGoldenFile('form-${width.toInt()}.png'));
+      }
+      await t.tap(save);
+      await wait();
+      await t.tap(find.descendant(
+          of: find.byType(BeeDialog), matching: find.text(l.commonCancel)));
+      await wait();
+      expect(find.text('海湾银行'), findsOneWidget);
+      expect(find.text('10000'), findsOneWidget);
+      expect((await repo.getAllAccounts()).length, 3);
+      await t.tap(save);
+      await wait();
+      await t.tap(find.descendant(
+          of: find.byType(BeeDialog), matching: find.byType(BeeButton)));
       await wait();
       for (int i = 0;
           i < 10 &&

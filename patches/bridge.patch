@@ -252,20 +252,55 @@ index 965678f2..5f5511d1 100644
                        BeeIconButton(
                            label: l.commonMore,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..cacc8258 100644
+index 6228e119..182b8170 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,7 @@
++import '../shared/currency/currency_flag.dart';
 +import '../../data/repositories/local/local_repository.dart';
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
 +import '../transaction/transaction_editor_page.dart';
  import 'overview/widgets/account_sections.dart';
  import '../shared/scaffold/widgets/page_scaffold.dart';
  import 'package:beecount_ui/beecount_ui.dart';
-@@ -103,15 +106,88 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -103,15 +107,122 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
      super.dispose();
    }
  
++  plus.BankFormStyle _bankStyle(BuildContext context) {
++    final l = AppLocalizations.of(context);
++    return (
++      page: (title, content, save) => V4PageScaffold(body: Column(children: [
++        BeePageHeader(title: title, leading: const BackButton()),
++        Expanded(child: content),
++        SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(17, 8, 17, 12),
++          child: SizedBox(width: double.infinity, child: save)))
++      ])),
++      section: (children) => BeeSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)),
++      body: (children) => BeePageBody(eager: true, children: children),
++      menu: (title, subtitle, tap) => BeeMenuRow(title: title, subtitle: subtitle,
++          leading: const BeeLineIcon('Globe', size: 20), onTap: tap),
++      bank: BeeMenuRow(title: getAccountTypeLabel(context, 'bank_card'), subtitle: l.accountGroupTradable,
++          leading: AccountTypeIcon(type: 'bank_card', size: 24)),
++      nameLabel: l.accountNameLabel, balanceLabel: l.accountInitialBalance,
++      currency: (code) => displayCurrency(code, context),
++      field: (key, label, controller, code, remove, error) => BeeField(key: key, label: label,
++          hint: code == null ? l.accountNameHint : '0', controller: controller, error: error,
++          prefixIcon: code == null ? null : Padding(padding: const EdgeInsets.all(12), child: Text(getCurrencySymbol(code))),
++          suffixIcon: remove == null ? null : IconButton(tooltip: l.commonRemove, onPressed: remove, icon: const BeeLineIcon('X', size: 16)),
++          keyboardType: code == null ? TextInputType.text : const TextInputType.numberWithOptions(decimal: true, signed: true)),
++      save: (save) => BeeButton(key: const Key('bank-commit'), label: l.commonSave, onPressed: save),
++      pick: (c, title, codes, current) => showBeeSheet<String>(c, title: title,
++          child: SizedBox(height: MediaQuery.sizeOf(c).height * .6, child: Builder(builder: (sheet) => BeeCurrencyPicker(
++            currencies: [for (final code in codes) BeeCurrencyChoice(code: code, name: getCurrencyName(code, c),
++              symbol: getCurrencySymbol(code), icon: currencyFlag(c, code, width: 24, height: 16, radius: 4))],
++            selected: current, searchLabel: l.ledgersSearchCurrency, emptyLabel: l.commonEmpty,
++            onSelected: (v) => Navigator.pop(sheet, v))))),
++      confirm: (c, title, message) => showBeeConfirm(c, title: title, message: message,
++          confirmLabel: l.commonSave, cancelLabel: l.commonCancel),
++    );
++  }
++
 +  void _groups() => Navigator.push(context, MaterialPageRoute<void>(
 +    builder: (_) => Consumer(builder: (context, ref, _) {
 +      final accounts = ref.watch(allAccountsStreamProvider).asData?.value ?? <db.Account>[];
@@ -279,7 +314,7 @@ index 6228e119..cacc8258 100644
 +        ids.update(a.syncId ?? '', (n) => n + 1, ifAbsent: () => 1);
 +      }
 +      final repo = ref.watch(repositoryProvider);
-+      return plus.GroupsPage(
++      return plus.GroupsPage(style: _bankStyle,
 +        snapshot: () async => [for (final a in await repo.getAllAccounts())
 +          (id: a.syncId ?? '', code: a.currency, label: a.name, balance: null)],
 +        batch: repo is! LocalRepository || !enabled || ledger == null || ledger.isShared || ledger.memberCount != 1 || ledger.type != 'personal' ? null : (rows) async {
@@ -351,7 +386,7 @@ index 6228e119..cacc8258 100644
              DecoratedBox(
                  decoration: BoxDecoration(
                      shape: BoxShape.circle,
-@@ -122,14 +198,26 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -122,14 +233,26 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
                  child: BeeIconButton(
                      label: l.accountAddTooltip,
                      icon: const BeeLineIcon('Plus'),
