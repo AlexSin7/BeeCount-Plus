@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.request
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_check import PRIVATE, PUBLIC, api, check_ipa, require, validate_asset
@@ -20,14 +20,23 @@ def version(value):
     return tuple(map(int, value.split('.')))
 
 
-class Direct(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
 def download(url):
-    with urllib.request.build_opener(Direct()).open(url, timeout=100) as response:
-        data = response.read(LIMIT + 1)
+    # Keep private paths out of command arguments and diagnostics.
+    require(re.fullmatch(r'https://[A-Za-z0-9.-]+/[A-Za-z0-9_-]{43}/[A-Za-z0-9._-]+', url),
+            '订阅文件地址格式不符')
+    with tempfile.TemporaryFile() as out:
+        result = subprocess.run(
+            ['curl', '-q', '--silent', '--max-time', '100', '--retry', '2',
+             '--max-filesize', str(LIMIT), '--config', '-', '--write-out', '%{stderr}%{http_code}'],
+            input=('url = "' + url + '"\n').encode(), stdout=out, stderr=subprocess.PIPE)
+        code = result.stderr[-3:]
+        if result.returncode or code != b'200':
+            status = code.decode() if code.isdigit() else 'unknown'
+            kind = '清单' if url.endswith('apps.json') else '历史附件'
+            print(f'{kind}读取失败 HTTP {status} curl {result.returncode}')
+            raise SystemExit('订阅下载失败')
+        out.seek(0)
+        data = out.read(LIMIT + 1)
     require(0 < len(data) <= LIMIT, '远端文件大小异常')
     return data
 
@@ -88,6 +97,7 @@ def run(v, build, mode):
     prefix = base + '/' + key + '/'
     assets = Path('.run/feed/assets')
     current = restore(assets, prefix, feed.bundle)
+    print('历史附件与私有仓库一致')
     feed.verify(base)
     old = assets / f'LedgerLab-{current}.ipa'
     old_build = int(feed.inspect(old)['CFBundleVersion'])

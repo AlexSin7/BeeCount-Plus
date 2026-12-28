@@ -39,6 +39,23 @@ class ReleaseTests(unittest.TestCase):
     def restore(self):
         return cloud.restore(self.root / 'assets', self.prefix, 'test.invalid.app', self.fetch, self.lookup)
 
+    def test_download(self):
+        url = self.prefix.replace('source', 'a'*43) + 'apps.json'
+        def curl(args, **kw):
+            self.assertNotIn(url, args)
+            self.assertNotIn('--location', args)
+            self.assertIn(url.encode(), kw['input'])
+            kw['stdout'].write(b'payload')
+            return types.SimpleNamespace(returncode=0, stderr=status)
+        with patch.object(cloud.subprocess, 'run', curl):
+            status = b'200'
+            self.assertEqual(cloud.download(url), b'payload')
+            for status in (b'302', b'403', b'404'):
+                with self.assertRaises(SystemExit):
+                    cloud.download(url)
+            with self.assertRaises(SystemExit):
+                cloud.download(url + chr(10))
+
     def test_history(self):
         self.assertEqual(self.restore(), '0.1.9')
         self.assertEqual(len(list((self.root / 'assets').glob('*.ipa'))), 2)
