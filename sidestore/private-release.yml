@@ -1,0 +1,157 @@
+name: 私人 iOS 构建和订阅
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 已归档的公开版本号（不含 v）
+        required: true
+      revision:
+        description: 已审核的公开标签完整提交 SHA
+        required: true
+      build:
+        description: 递增构建号
+        required: true
+      mode:
+        type: choice
+        options: [preview, publish, resume]
+        default: preview
+        required: true
+      notes:
+        description: 更新说明（仅填写可公开文字）
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ledgerlab-ios
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+  BUILD: ${{ inputs.build }}
+  REV: ${{ inputs.revision }}
+  MODE: ${{ inputs.mode }}
+  WRANGLER_VERSION: "4.59.1"
+  PUBLIC: AlexSin7/BeeCount-Plus
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    if: github.repository == 'AlexSin7/BeeCount-Plus-Private' && github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 75
+    environment: ios-build
+    steps:
+      - name: 核验公开主线、锁定提交及源码附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $BUILD =~ ^[1-9][0-9]*$ && $REV =~ ^[0-9a-f]{40}$ ]]
+          [[ $MODE =~ ^(preview|publish|resume)$ ]]
+          git clone --quiet --branch main "https://github.com/$PUBLIC.git" .
+          test "$(git rev-parse "refs/tags/v$VERSION")" = "$REV"
+          git merge-base --is-ancestor "$REV" origin/main
+          git switch --detach "$REV"
+          test -f sidestore/cloud.py || { echo "该标签早于云端发布流程"; exit 1; }
+          git submodule update --init upstream/BeeCount
+          mkdir -p artifacts
+          gh release download "v$VERSION" -R "$PUBLIC" -p "source-$REV.zip" -D artifacts
+          python3 scripts/release_check.py "$VERSION" "$BUILD" --phase source
+      - name: 配置隔离身份
+        if: inputs.mode != 'resume'
+        env:
+          IDENTITY: ${{ secrets.LEDGER_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          state="$HOME/Library/Application Support/LedgerLabFeed"
+          mkdir -p "$state"
+          printf '%s' "$IDENTITY" > "$state/identity.json"
+          python3 -c 'from scripts.local_identity import load_identity; load_identity()'
+      - name: 使用固定工具链构建未签名 arm64 安装包
+        if: inputs.mode != 'resume'
+        env:
+          XCODE_VERSION: ${{ vars.XCODE_VERSION }}
+        run: |
+          set -euo pipefail
+          [[ $XCODE_VERSION =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          export DEVELOPER_DIR="/Applications/Xcode_$XCODE_VERSION.app/Contents/Developer"
+          xcodebuild -version
+          test "$(pod --version)" = 1.16.2
+          python3 -m venv "$RUNNER_TEMP/env"
+          source "$RUNNER_TEMP/env/bin/activate"
+          python3 -m pip install Pillow==11.3.0
+          git clone -q --depth 1 -b 3.27.3 https://github.com/flutter/flutter.git .tools/flutter
+          test "$(git -C .tools/flutter rev-parse HEAD)" = c519ee916eaeb88923e67befb89c0f1dabfa83e6
+          scripts/bootstrap.sh
+          sidestore/build.sh "$VERSION" "$BUILD" >"$RUNNER_TEMP/build.log" 2>&1
+          PYTHONPATH=scripts python3 -c 'import os, pathlib, release_check as r; v,b=os.environ["VERSION"],os.environ["BUILD"]; r.check_ipa(pathlib.Path(f"artifacts/phone-{v}-{b}/LedgerLab-{v}.ipa"), v, b)'
+      - name: 仅在私人运行中暂存构建
+        if: inputs.mode != 'resume'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phone
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            artifacts/phone-${{ inputs.version }}-${{ inputs.build }}/*.ipa
+            artifacts/phone-${{ inputs.version }}-${{ inputs.build }}/icon.png
+  feed:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ${{ inputs.mode == 'preview' && 'ios-preview' || 'ios-release' }}
+    permissions:
+      contents: write
+    steps:
+      - name: 重新核验公开源码
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $BUILD =~ ^[1-9][0-9]*$ && $REV =~ ^[0-9a-f]{40}$ ]]
+          [[ $MODE =~ ^(preview|publish|resume)$ ]]
+          git clone --quiet --branch main "https://github.com/$PUBLIC.git" .
+          test "$(git rev-parse "refs/tags/v$VERSION")" = "$REV"
+          git merge-base --is-ancestor "$REV" origin/main
+          git switch --detach "$REV"
+          test -f sidestore/cloud.py || { echo "该标签早于云端发布流程"; exit 1; }
+          git submodule update --init upstream/BeeCount
+          mkdir -p artifacts
+          gh release download "v$VERSION" -R "$PUBLIC" -p "source-$REV.zip" -D artifacts
+          python3 scripts/release_check.py "$VERSION" "$BUILD" --phase source
+      - name: 配置隔离身份
+        env:
+          IDENTITY: ${{ secrets.LEDGER_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          state="$HOME/Library/Application Support/LedgerLabFeed"
+          mkdir -p "$state"
+          printf '%s' "$IDENTITY" > "$state/identity.json"
+          python3 -c 'from scripts.local_identity import load_identity; load_identity()'
+      - if: inputs.mode != 'resume'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: phone
+          path: artifacts/phone-${{ inputs.version }}-${{ inputs.build }}
+      - name: 安装发布工具
+        run: |
+          python3 -m venv "$RUNNER_TEMP/env"
+          "$RUNNER_TEMP/env/bin/pip" install qrcode==8.2 Pillow==11.3.0
+          if [[ $MODE != preview ]]; then
+            npm install --prefix "$RUNNER_TEMP/tools" "wrangler@$WRANGLER_VERSION"
+          fi
+      - name: 核验旧源和历史附件，按模式发布并回读
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+          FEED_PATH: ${{ secrets.FEED_PATH }}
+          FEED_DOMAIN: ${{ secrets.FEED_DOMAIN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          source "$RUNNER_TEMP/env/bin/activate"
+          export PATH="$RUNNER_TEMP/tools/node_modules/.bin:$PATH"
+          python3 sidestore/cloud.py "$VERSION" "$BUILD" "$MODE"

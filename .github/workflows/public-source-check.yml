@@ -14,5 +14,6 @@ jobs:
       - run: scripts/prepare_public_source.sh
       - run: scripts/verify_public_source.sh "artifacts/source-$(git rev-parse HEAD).zip"
       - run: python3 scripts/test_release_check.py
+      - run: python3 sidestore/test_cloud.py
       - run: scripts/test_dev_sync.sh
       - run: python3 scripts/test_privacy.py
