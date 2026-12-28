@@ -30,6 +30,6 @@ flutter pub get
 flutter build bundle --no-pub
 ```
 
-正式公开前核对公众无需登录即可获取对应提交与归档，在 README 和发行说明中登记永久链接、提交及归档 SHA-256，并标明构建环境。[公开仓库](https://github.com/xianhengye/BeeCount-Plus) 提供源码和快照生成脚本，未发布二进制版本。上游是否接受此交付形式及独立包许可范围待书面确认。
+正式公开前核对公众无需登录即可获取对应提交与归档，在 README 和发行说明中登记永久链接、提交及归档 SHA-256，并标明构建环境。[公开仓库](https://github.com/AlexSin7/BeeCount-Plus) 提供源码和快照生成脚本，未发布二进制版本。上游是否接受此交付形式及独立包许可范围待书面确认。
 
 上游 `tool/release/ios_beta_release.py` 的格式解析表达式及 `test_ios_beta_release.py` 的合成样例含私钥标头文字。经人工核对，仅匹配已审查的文件路径和完整 SHA-256 时接受这两个文件。任一字节变更后会重新拦截，须复核。未豁免目录或后续版本。

@@ -5,7 +5,7 @@
 | 项目 | 措施与证据 | 状态 |
 |---|---|---|
 | 保留原始版权、许可与作者身份 | [NOTICE](../NOTICE.md)、[署名](../ATTRIBUTION.md)、根目录中英文原文及 licenses 副本，逐字节比对 | 文件已核验，发行包内展示待审查 |
-| 修改版本源码公开 | [方案 A](SOURCE_CODE_POLICY.md) 保留四包、脚本、测试、补丁、锁定上游和集成所需源码 | [已公开源码](https://github.com/xianhengye/BeeCount-Plus)，许可范围待确认 |
+| 修改版本源码公开 | [方案 A](SOURCE_CODE_POLICY.md) 保留四包、脚本、测试、补丁、锁定上游和集成所需源码 | [已公开源码](https://github.com/AlexSin7/BeeCount-Plus)，许可范围待确认 |
 | 品牌 | [商标处理](TRADEMARK_POLICY.md) | 开发代号，名称、图标与发行身份待确认 |
 | 商业用途 | [原作者商业说明](../COMMERCIAL_LICENSE.md) | 未取得商业授权，不作商业用途承诺 |
 | 第三方权利 | [声明](../licenses/THIRD-PARTY-NOTICES.md)、[清单](../licenses/sbom.json) | 只核对源文件，仍需逐组件复核，特别是 Android 传递依赖、字体、资源和原生组件 |

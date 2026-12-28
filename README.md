@@ -10,7 +10,7 @@
 
 本项目面向个人非商业使用、学习研究及社区技术交流。使用和分发须遵守 [原始许可](LICENSE) 与 [第三方声明](THIRD-PARTY-NOTICES.md)。原许可要求修改版公开源码。商业用途须事先取得原作者及其他相关权利人的必要授权，详见 [商业授权说明](COMMERCIAL_LICENSE.md)。
 
-**[方案 A 公开源码仓库](https://github.com/xianhengye/BeeCount-Plus)** 包含全部四个包、桥接补丁、构建脚本、依赖锁文件、测试和技术文档。使用子模块锁定 [BeeCount 4.2.0](https://github.com/TNT-Likely/BeeCount/tree/636cc7229b28f808da51fdeb6fe602cc9d1dc9e7)，并随版本提供可重建的源码快照。独立代码许可、商标及公开范围仍待确认。公开源码不会包含个人账单、密钥或签名材料。
+**[方案 A 公开源码仓库](https://github.com/AlexSin7/BeeCount-Plus)** 包含全部四个包、桥接补丁、构建脚本、依赖锁文件、测试和技术文档。使用子模块锁定 [BeeCount 4.2.0](https://github.com/TNT-Likely/BeeCount/tree/636cc7229b28f808da51fdeb6fe602cc9d1dc9e7)，并随版本提供可重建的源码快照。独立代码许可、商标及公开范围仍待确认。公开源码不会包含个人账单、密钥或签名材料。
 
 本项目不保证账务准确性、数据完整性或适用性。请先完成隔离测试并核验备份，详见 [免责声明](DISCLAIMER.md)。
 
@@ -19,7 +19,7 @@
 ## 获取完整源码
 
 ```bash
-git clone --recurse-submodules https://github.com/xianhengye/BeeCount-Plus.git
+git clone --recurse-submodules https://github.com/AlexSin7/BeeCount-Plus.git
 cd BeeCount-Plus
 ```
 
