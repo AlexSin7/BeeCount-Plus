@@ -9,6 +9,9 @@ app=$(mktemp -d "$root/.run/phone.XXXXXXXX")
 git clone --quiet --local --no-checkout "$up" "$app"
 git -C "$app" checkout --quiet --detach "$sha"
 git -C "$app" apply "$root/patches/bridge.patch"
+if ! git -C "$app" apply -R --check "$root/patches/ios-scene.patch" 2>/dev/null; then
+  git -C "$app" apply "$root/patches/ios-scene.patch"
+fi
 python3 sidestore/identity.py "$app" "$version" "$build"
 cd "$app"
 flutter pub get ${PLUS_OFFLINE:+--offline}

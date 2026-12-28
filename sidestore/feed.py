@@ -26,6 +26,9 @@ def inspect(ipa):
         for n in ['Runner','Frameworks/App.framework/App','Frameworks/Flutter.framework/Flutter','LICENSE','NOTICE.md']:check(z.getinfo(prefix+n).file_size>0,n)
         app=plistlib.loads(z.read(prefix+'Info.plist'))
         check(app['CFBundleIdentifier']==bundle and app['CFBundleURLTypes'][0]['CFBundleURLSchemes']==['ledgerlabplus'],'应用身份错误')
+        scene=app.get('UIApplicationSceneManifest',{}).get('UISceneConfigurations',{}).get('UIWindowSceneSessionRoleApplication',[])
+        check(scene and scene[0].get('UISceneClassName')=='UIWindowScene' and scene[0].get('UISceneDelegateClassName')=='Runner.LedgerSceneDelegate','iOS 27 需要有效的窗口场景配置')
+        check(b'LedgerSceneDelegate' in z.read(prefix+'Runner') and 'UIMainStoryboardFile' not in app,'缺少场景代理或仍在重复加载主窗口')
         ext=plistlib.loads(z.read(prefix+'PlugIns/BeeCountWidgetExtension.appex/Info.plist'))
         check(ext['CFBundleIdentifier']==bundle+'.BeeCountWidgetExtension' and all(app[k]==ext[k] for k in ['CFBundleShortVersionString','CFBundleVersion']),'扩展身份或版本错误')
         return app

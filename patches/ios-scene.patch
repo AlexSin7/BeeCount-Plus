@@ -1,0 +1,121 @@
+--- a/ios/Runner/AppDelegate.swift
++++ b/ios/Runner/AppDelegate.swift
+@@ -8,11 +8,20 @@
+     _ application: UIApplication,
+     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+   ) -> Bool {
++    // Flutter 3.27 registers plugins through the app delegate's root controller.
++    // Load Main once, then attach this window when UIKit connects the scene.
++    guard let controller = UIStoryboard(name: "Main", bundle: nil)
++      .instantiateInitialViewController() as? FlutterViewController else {
++      NSLog("Ledger Lab: Main storyboard has no Flutter root")
++      return false
++    }
++    let initialWindow = UIWindow(frame: .zero)
++    initialWindow.rootViewController = controller
++    window = initialWindow
+     GeneratedPluginRegistrant.register(with: self)
+ 
+     // 注册AppIntents桥接插件
+     if #available(iOS 13.0, *) {
+-      let controller = window?.rootViewController as! FlutterViewController
+       let registrar = self.registrar(forPlugin: "AppIntentsBridge")
+       if let registrar = registrar {
+         AppIntentsBridge.register(with: registrar)
+@@ -25,7 +34,6 @@
+     }
+ 
+     // 设置日志插件
+-    let controller = window?.rootViewController as! FlutterViewController
+     let loggerChannel = FlutterMethodChannel(
+       name: "com.beecount.logger",
+       binaryMessenger: controller.binaryMessenger
+@@ -54,7 +62,7 @@
+     clearNotificationBadge()
+   }
+ 
+-  private func clearNotificationBadge() {
++  fileprivate func clearNotificationBadge() {
+     if #available(iOS 16.0, *) {
+       UNUserNotificationCenter.current().setBadgeCount(0) { error in
+         if let error = error {
+@@ -92,3 +100,49 @@
+     completionHandler()
+   }
+ }
++
++final class LedgerSceneDelegate: UIResponder, UIWindowSceneDelegate {
++  var window: UIWindow?
++
++  func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
++             options options: UIScene.ConnectionOptions) {
++    guard let scene = scene as? UIWindowScene,
++          let app = UIApplication.shared.delegate as? AppDelegate,
++          let mainWindow = app.window else { return }
++    mainWindow.windowScene = scene
++    mainWindow.frame = scene.coordinateSpace.bounds
++    window = mainWindow
++    mainWindow.makeKeyAndVisible()
++    forward(options.urlContexts)
++    if let shortcut = options.shortcutItem { perform(shortcut) { _ in } }
++  }
++
++  func sceneDidBecomeActive(_ scene: UIScene) {
++    (UIApplication.shared.delegate as? AppDelegate)?.clearNotificationBadge()
++  }
++
++  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
++    forward(contexts)
++  }
++
++  private func forward(_ contexts: Set<UIOpenURLContext>) {
++    let app = UIApplication.shared
++    for context in contexts {
++      var options: [UIApplication.OpenURLOptionsKey: Any] = [.openInPlace: context.options.openInPlace]
++      if let source = context.options.sourceApplication { options[.sourceApplication] = source }
++      _ = app.delegate?.application?(app, open: context.url, options: options)
++    }
++  }
++
++  func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
++                   completionHandler: @escaping (Bool) -> Void) {
++    perform(shortcutItem, completionHandler)
++  }
++
++  private func perform(_ item: UIApplicationShortcutItem, _ done: @escaping (Bool) -> Void) {
++    let app = UIApplication.shared
++    if app.delegate?.application?(app, performActionFor: item, completionHandler: done) == nil {
++      done(false)
++    }
++  }
++}
+--- a/ios/Runner/Info.plist
++++ b/ios/Runner/Info.plist
+@@ -39,8 +39,25 @@
+ 	<true/>
+ 	<key>UILaunchStoryboardName</key>
+ 	<string>LaunchScreen</string>
+-	<key>UIMainStoryboardFile</key>
+-	<string>Main</string>
++	<key>UIApplicationSceneManifest</key>
++	<dict>
++		<key>UIApplicationSupportsMultipleScenes</key>
++		<false/>
++		<key>UISceneConfigurations</key>
++		<dict>
++			<key>UIWindowSceneSessionRoleApplication</key>
++			<array>
++				<dict>
++					<key>UISceneConfigurationName</key>
++					<string>Ledger</string>
++					<key>UISceneClassName</key>
++					<string>UIWindowScene</string>
++					<key>UISceneDelegateClassName</key>
++					<string>$(PRODUCT_MODULE_NAME).LedgerSceneDelegate</string>
++				</dict>
++			</array>
++		</dict>
++	</dict>
+ 	<key>UISupportedInterfaceOrientations</key>
+ 	<array>
+ 		<string>UIInterfaceOrientationPortrait</string>
