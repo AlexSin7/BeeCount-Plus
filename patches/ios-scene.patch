@@ -1,6 +1,8 @@
+diff --git a/ios/Runner/AppDelegate.swift b/ios/Runner/AppDelegate.swift
+index f8ec4719..cb1deb6f 100644
 --- a/ios/Runner/AppDelegate.swift
 +++ b/ios/Runner/AppDelegate.swift
-@@ -8,11 +8,20 @@
+@@ -8,11 +8,21 @@ import UserNotifications
      _ application: UIApplication,
      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
    ) -> Bool {
@@ -11,9 +13,10 @@
 +      NSLog("Ledger Lab: Main storyboard has no Flutter root")
 +      return false
 +    }
-+    let initialWindow = UIWindow(frame: .zero)
++    let initialWindow = LedgerWindow(frame: .zero)
 +    initialWindow.rootViewController = controller
 +    window = initialWindow
++    initialWindow.connect(controller)
      GeneratedPluginRegistrant.register(with: self)
  
      // 注册AppIntents桥接插件
@@ -22,7 +25,7 @@
        let registrar = self.registrar(forPlugin: "AppIntentsBridge")
        if let registrar = registrar {
          AppIntentsBridge.register(with: registrar)
-@@ -25,7 +34,6 @@
+@@ -25,7 +35,6 @@ import UserNotifications
      }
  
      // 设置日志插件
@@ -30,7 +33,7 @@
      let loggerChannel = FlutterMethodChannel(
        name: "com.beecount.logger",
        binaryMessenger: controller.binaryMessenger
-@@ -54,7 +62,7 @@
+@@ -54,7 +63,7 @@ import UserNotifications
      clearNotificationBadge()
    }
  
@@ -39,7 +42,7 @@
      if #available(iOS 16.0, *) {
        UNUserNotificationCenter.current().setBadgeCount(0) { error in
          if let error = error {
-@@ -92,3 +100,49 @@
+@@ -92,3 +101,97 @@ import UserNotifications
      completionHandler()
    }
  }
@@ -48,7 +51,7 @@
 +  var window: UIWindow?
 +
 +  func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
-+             options options: UIScene.ConnectionOptions) {
++             options: UIScene.ConnectionOptions) {
 +    guard let scene = scene as? UIWindowScene,
 +          let app = UIApplication.shared.delegate as? AppDelegate,
 +          let mainWindow = app.window else { return }
@@ -89,6 +92,56 @@
 +    }
 +  }
 +}
++
++// Report geometry only. Keep ownership of the Flutter controller with AppDelegate.
++final class LedgerWindow: UIWindow {
++  private var bridge: FlutterMethodChannel?
++  private var previous: [Double] = []
++
++  func connect(_ controller: FlutterViewController) {
++    let channel = FlutterMethodChannel(name: "plus/window", binaryMessenger: controller.binaryMessenger)
++    bridge = channel
++    channel.setMethodCallHandler { [weak self] call, result in
++      guard call.method == "metrics" else { result(FlutterMethodNotImplemented); return }
++      result(self?.geometry() ?? [])
++    }
++  }
++
++  private func geometry() -> [Double] {
++    guard let scene = windowScene, !bounds.isEmpty else { return [] }
++    let safe = safeAreaInsets
++    var values: [CGFloat] = [bounds.width, bounds.height, safe.left, safe.right, safe.top]
++    if let bar = scene.statusBarManager, !bar.isStatusBarHidden {
++      let rect = convert(bar.statusBarFrame, from: scene.coordinateSpace).intersection(bounds)
++      if !rect.isEmpty && (rect.height > rect.width || (rect.width < bounds.width * 0.32 && rect.height > safe.top)) {
++        values += [rect.minX, rect.minY, rect.maxX, rect.maxY]
++      }
++    }
++    if #available(iOS 27.1, *) {
++      for region in reservedRegions(kind: .occlusion) {
++        let rect = region.frame.intersection(bounds)
++        if !rect.isEmpty { values += [rect.minX, rect.minY, rect.maxX, rect.maxY] }
++      }
++    }
++    return values.map { Double($0) }
++  }
++
++  override func layoutSubviews() {
++    super.layoutSubviews()
++    let now = geometry()
++    if now != previous {
++      previous = now
++      bridge?.invokeMethod("changed", arguments: nil)
++    }
++  }
++
++  override func safeAreaInsetsDidChange() {
++    super.safeAreaInsetsDidChange()
++    setNeedsLayout()
++  }
++}
+diff --git a/ios/Runner/Info.plist b/ios/Runner/Info.plist
+index ef7a2c31..9d79f272 100644
 --- a/ios/Runner/Info.plist
 +++ b/ios/Runner/Info.plist
 @@ -39,8 +39,25 @@
