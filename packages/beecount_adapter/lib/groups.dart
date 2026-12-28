@@ -260,8 +260,9 @@ class _GroupsState extends State<GroupsPage> {
               ListTile(
                   title: Text(
                       '${a.code}  ${widget.hidden ? '••••' : a.balance == null ? '—' : decimal(a.balance!, scale(a.code))}'),
-                  subtitle: Text(
-                      '${a.label} · ${prices[a.code] ?? '—'} ${widget.rates[a.code]?.date ?? ''}'),
+                  subtitle: Text(widget.hidden
+                      ? a.label
+                      : '${a.label} · ${prices[a.code] ?? '—'} ${widget.rates[a.code]?.date ?? ''}'),
                   onTap: () => run(() => widget.open(a, 'detail')),
                   trailing: PopupMenuButton<String>(
                       onSelected: (v) => run(() => widget.open(a, v)),
@@ -287,7 +288,7 @@ class _GroupsState extends State<GroupsPage> {
                   icon: const Icon(Icons.add),
                   onPressed: () => run(() => widget.open(
                       rows.singleWhere((a) => a.code == g.record), 'expense'))),
-              if (rows.length > 1)
+              if (rows.length > 1 && !widget.hidden)
                 IconButton(
                     tooltip: t('换汇试算', 'FX preview', '換匯試算'),
                     icon: const Icon(Icons.currency_exchange),
@@ -309,47 +310,51 @@ class _GroupsState extends State<GroupsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: Text(t('多币种账户', 'Multi-currency', '多幣別帳戶'))),
-      body: SafeArea(
-          child: broken
-              ? Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(t('数据损坏，停止写入', 'Damaged metadata. Writes blocked.',
-                      '資料損壞，停止寫入')),
-                  TextButton(
-                      onPressed: () => run(() async {
-                            if (await confirm(t(
-                                '恢复上一份本机副本并保留损坏文件？',
-                                'Restore the previous local copy and retain the damaged file?',
-                                '還原上一份本機副本並保留損壞檔案？'))) {
-                              groups = await store!.recover(widget.accounts);
-                              broken = false;
-                            }
-                          }),
-                      child: Text(t('恢复上一版', 'Restore previous copy', '還原上一版')))
-                ]))
-              : AbsorbPointer(
-                  absorbing: busy,
-                  child: ListView(children: [
-                    Wrap(children: [
+  Widget build(BuildContext context) => RouteGuard(
+      child: Scaffold(
+          appBar: AppBar(title: Text(t('多币种账户', 'Multi-currency', '多幣別帳戶'))),
+          body: SafeArea(
+              child: broken
+                  ? Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(t('数据损坏，停止写入', 'Damaged metadata. Writes blocked.',
+                          '資料損壞，停止寫入')),
                       TextButton(
-                          onPressed: widget.create,
+                          onPressed: () => run(() async {
+                                if (await confirm(t(
+                                    '恢复上一份本机副本并保留损坏文件？',
+                                    'Restore the previous local copy and retain the damaged file?',
+                                    '還原上一份本機副本並保留損壞檔案？'))) {
+                                  groups =
+                                      await store!.recover(widget.accounts);
+                                  broken = false;
+                                }
+                              }),
                           child: Text(
-                              t('新建原生账户', 'New native account', '新增原生帳戶'))),
-                      TextButton(
-                          onPressed: () => run(() => edit()),
-                          child: Text(t('新建分组', 'New group', '新增群組'))),
-                      TextButton(
-                          onPressed: widget.refresh,
-                          child: Text(t('刷新汇率', 'Refresh rates', '重新整理匯率'))),
-                      TextButton(
-                          onPressed: () => run(backup),
-                          child: Text(t('备份', 'Backup', '備份'))),
-                      TextButton(
-                          onPressed: () => run(restore),
-                          child: Text(t('合并恢复', 'Merge backup', '合併還原')))
-                    ]),
-                    for (final g in groups) card(g)
-                  ]))));
+                              t('恢复上一版', 'Restore previous copy', '還原上一版')))
+                    ]))
+                  : AbsorbPointer(
+                      absorbing: busy,
+                      child: ListView(children: [
+                        Wrap(children: [
+                          TextButton(
+                              onPressed: widget.create,
+                              child: Text(
+                                  t('新建原生账户', 'New native account', '新增原生帳戶'))),
+                          TextButton(
+                              onPressed: () => run(() => edit()),
+                              child: Text(t('新建分组', 'New group', '新增群組'))),
+                          TextButton(
+                              onPressed: widget.refresh,
+                              child:
+                                  Text(t('刷新汇率', 'Refresh rates', '重新整理匯率'))),
+                          TextButton(
+                              onPressed: () => run(backup),
+                              child: Text(t('备份', 'Backup', '備份'))),
+                          TextButton(
+                              onPressed: () => run(restore),
+                              child: Text(t('合并恢复', 'Merge backup', '合併還原')))
+                        ]),
+                        for (final g in groups) card(g)
+                      ])))));
 }

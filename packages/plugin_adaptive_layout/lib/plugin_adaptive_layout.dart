@@ -68,10 +68,12 @@ class DetailScope extends InheritedWidget {
 class MasterDetail extends StatefulWidget {
   final Widget child, empty;
   final bool enabled;
+  final Set<Object>? validSelections;
   const MasterDetail(
       {super.key,
       required this.child,
       required this.enabled,
+      this.validSelections,
       required this.empty});
   @override
   State<MasterDetail> createState() => _MasterDetailState();
@@ -79,9 +81,25 @@ class MasterDetail extends StatefulWidget {
 
 class _MasterDetailState extends State<MasterDetail> {
   Widget? detail;
-  void show(Object id, Widget page) =>
-      setState(() => detail = KeyedSubtree(key: ValueKey(id), child: page));
-  void close() => setState(() => detail = null);
+  Object? selected;
+  @override
+  void didUpdateWidget(MasterDetail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (selected != null &&
+        widget.validSelections?.contains(selected) == false) {
+      detail = null;
+      selected = null;
+    }
+  }
+
+  void show(Object id, Widget page) => setState(() {
+        selected = id;
+        detail = KeyedSubtree(key: ValueKey(id), child: page);
+      });
+  void close() => setState(() {
+        selected = null;
+        detail = null;
+      });
   @override
   Widget build(BuildContext context) =>
       LayoutBuilder(builder: (context, bounds) {

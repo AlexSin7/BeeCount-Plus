@@ -1,3 +1,5 @@
+export 'privacy.dart';
+import 'package:plugin_adaptive_layout/window_guard.dart';
 export 'package:plugin_adaptive_layout/window_guard.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -80,23 +82,24 @@ class _PlusSettingsState extends State<PlusSettings> {
   @override
   Widget build(BuildContext context) {
     final f = features.value;
-    return Scaffold(
-        appBar: AppBar(title: const Text('BeeCount Plus')),
-        body: ListView(children: [
-          SwitchListTile(
-              title: Text(
-                  tr(context, '多币种账户', 'Multi-currency accounts', '多幣別帳戶')),
-              value: f.currency,
-              onChanged: busy
-                  ? null
-                  : (v) => update(Flags(currency: v, layout: f.layout))),
-          SwitchListTile(
-              title: Text(tr(context, '自适应布局', 'Adaptive layout', '自適應佈局')),
-              value: f.layout,
-              onChanged: busy
-                  ? null
-                  : (v) => update(Flags(currency: f.currency, layout: v)))
-        ]));
+    return RouteGuard(
+        child: Scaffold(
+            appBar: AppBar(title: const Text('BeeCount Plus')),
+            body: ListView(children: [
+              SwitchListTile(
+                  title: Text(
+                      tr(context, '多币种账户', 'Multi-currency accounts', '多幣別帳戶')),
+                  value: f.currency,
+                  onChanged: busy
+                      ? null
+                      : (v) => update(Flags(currency: v, layout: f.layout))),
+              SwitchListTile(
+                  title: Text(tr(context, '自适应布局', 'Adaptive layout', '自適應佈局')),
+                  value: f.layout,
+                  onChanged: busy
+                      ? null
+                      : (v) => update(Flags(currency: f.currency, layout: v)))
+            ])));
   }
 }
 
@@ -136,13 +139,13 @@ class PlusMaster extends StatelessWidget {
   final String hint;
   final Widget? placeholder;
   final bool single;
-  final Object? selectionKey;
+  final Set<Object>? validSelections;
   const PlusMaster(
       {super.key,
       required this.child,
       required this.hint,
       this.single = false,
-      this.selectionKey,
+      this.validSelections,
       this.placeholder});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -160,7 +163,7 @@ class PlusMaster extends StatelessWidget {
                                   : bounds.maxWidth),
                           child: w)))
               : MasterDetail(
-                  key: selectionKey == null ? null : ValueKey(selectionKey),
+                  validSelections: validSelections,
                   enabled: true,
                   empty: placeholder ?? Center(child: Text(hint)),
                   child: w!));

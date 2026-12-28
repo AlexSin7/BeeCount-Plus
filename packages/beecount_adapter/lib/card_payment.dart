@@ -52,6 +52,7 @@ class CardCharge {
       BuildContext context, double total, String? rate, bool income) async {
     final suggested = estimate(total, rate);
     var value = suggested;
+    var submitted = false;
     String? error;
     final originalText =
         '$original ${decimal(nativeMinor(original, total), scale(original))}';
@@ -106,8 +107,10 @@ class CardCharge {
                     FilledButton(
                         key: const Key('card-confirm'),
                         onPressed: () {
+                          if (submitted) return;
                           try {
                             final result = settle(total, value);
+                            submitted = true;
                             Navigator.pop(c, result);
                           } on FormatException {
                             change(() => error = text('请核对金额和小数位数',
