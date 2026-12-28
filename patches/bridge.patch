@@ -82,7 +82,7 @@ index 965678f2..1d98078b 100644
                        BeeIconButton(
                            label: l.commonMore,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..14df494c 100644
+index 6228e119..716fcf70 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
 @@ -1,3 +1,5 @@
@@ -145,20 +145,30 @@ index 6228e119..14df494c 100644
              DecoratedBox(
                  decoration: BoxDecoration(
                      shape: BoxShape.circle,
-@@ -129,7 +171,8 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -129,7 +171,9 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
                  icon: const BeeLineIcon('Ellipsis'),
                  onPressed: _showAssetMore),
            ]),
 -      Expanded(child: _buildAccountsBody(context)),
 +      Expanded(child: plus.PlusMaster(hint: l.accountsTitle,
++        single: ref.watch(allAccountsStreamProvider).valueOrNull?.isEmpty ?? true,
 +        child: Builder(builder: (context) => _buildAccountsBody(context)))),
      ]));
    }
  }
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
-index 927a9bc2..31f48576 100644
+index 927a9bc2..d880e716 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
 +++ b/lib/pages/account/overview/bindings/account_overview.dart
+@@ -32,7 +32,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+         final groups = _reorderingGroups ?? _groupAccounts(accounts);
+ 
+         final topPadding = 8.0.scaled(context, ref);
+-        final bottomPadding = widget.asTab
++        final bottomPadding = widget.asTab && !plus.features.value.layout
+             ? 8.0.scaled(context, ref) +
+                 56 +
+                 MediaQuery.of(context).padding.bottom +
 @@ -800,6 +800,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
      db.Account account, {
      bool expandStatement = false,
@@ -204,7 +214,7 @@ index a677bfc2..fc00d633 100644
    }
  }
 diff --git a/lib/pages/main/analytics/widgets/analytics_content.dart b/lib/pages/main/analytics/widgets/analytics_content.dart
-index 62a78289..80aa4c6f 100644
+index 62a78289..d559ce3c 100644
 --- a/lib/pages/main/analytics/widgets/analytics_content.dart
 +++ b/lib/pages/main/analytics/widgets/analytics_content.dart
 @@ -1,3 +1,4 @@
@@ -212,14 +222,74 @@ index 62a78289..80aa4c6f 100644
  import 'package:beecount_business_ui/beecount_business_ui.dart';
  import 'package:beecount_ui/beecount_ui.dart';
  import 'package:flutter/material.dart';
-@@ -305,13 +306,16 @@ class AnalyticsContent extends ConsumerWidget {
+@@ -138,8 +139,7 @@ class AnalyticsContent extends ConsumerWidget {
+           const SizedBox(height: 16),
+           child
+         ]));
+-    final children = <Widget>[
+-      if (unconverted > 0)
++    final warning = unconverted == 0 ? null :
+         BeeSurface(
+             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+             child: Row(children: [
+@@ -156,8 +156,8 @@ class AnalyticsContent extends ConsumerWidget {
+                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                       textStyle: const TextStyle(fontSize: 11)),
+                   child: Text(l.v4AnalyticsRecalculate))
+-            ])),
+-      BeeAnalyticsSummary(
++            ]));
++    final summary = BeeAnalyticsSummary(
+           period: period,
+           viewLabel: label,
+           onPeriod: onPeriod,
+@@ -183,10 +183,11 @@ class AnalyticsContent extends ConsumerWidget {
+           count: '${data.count}',
+           averageLabel: '$averageLabel$label',
+           average: money(data.average),
+-          onAverage: average),
+-      if (foreign > 0)
++          onAverage: average);
++    final note = foreign == 0 ? null :
+         Text(l.statsConvertedFootnote(base),
+-            style: TextStyle(fontSize: 10, color: theme.hintColor)),
++            style: TextStyle(fontSize: 10, color: theme.hintColor));
++    final charts = <Widget>[
+       if (data.empty)
+         BeeSurface(
+             child: BeeEmptyState(
+@@ -274,7 +275,8 @@ class AnalyticsContent extends ConsumerWidget {
+                   style: TextStyle(fontSize: 10, color: theme.hintColor)))
+         ]
+       ],
+-      BeeSurface(
++    ];
++    final reports = BeeSurface(
+           padding: EdgeInsets.zero,
+           child: Column(children: [
+             ListTile(
+@@ -296,7 +298,9 @@ class AnalyticsContent extends ConsumerWidget {
+                     style: const TextStyle(fontSize: 12)),
+                 trailing: const BeeLineIcon('ChevronRight', size: 14),
+                 onTap: onShare)
+-          ]))
++          ]));
++    final children = <Widget>[
++      if (warning != null) warning, summary, if (note != null) note, ...charts, reports
+     ];
+     return LayoutBuilder(
+         builder: (context, bounds) => SingleChildScrollView(
+@@ -305,13 +309,19 @@ class AnalyticsContent extends ConsumerWidget {
                  1,
                  bounds.maxWidth < 350 ? 12 : 16,
                  84 + MediaQuery.paddingOf(context).bottom),
 -            child: Column(
-+            child: plus.PlusLayout(wide: (context, child) => LayoutBuilder(
-+              builder: (context, bounds) => Wrap(spacing: 12, runSpacing: 12,
-+                children: [for (final item in children) SizedBox(width: (bounds.maxWidth - 12) / 2, child: item)])),
++            child: plus.PlusLayout(wide: (context, child) => plus.InsightColumns(
++              warning: warning, summary: summary, note: note, reports: reports,
++              empty: data.empty, charts: [for (final item in charts)
++                if (data.empty && item is BeeSurface)
++                  BeeSurface(child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 308), child: Center(child: item.child)))
++                else item]),
 +              child: Column(
                  crossAxisAlignment: CrossAxisAlignment.stretch,
                  children: [
@@ -264,7 +334,7 @@ index 94ada990..88b21180 100644
    }
  }
 diff --git a/lib/pages/main/mine_page.dart b/lib/pages/main/mine_page.dart
-index 2952a8c9..ee2e686b 100644
+index 2952a8c9..5ffe5668 100644
 --- a/lib/pages/main/mine_page.dart
 +++ b/lib/pages/main/mine_page.dart
 @@ -1,3 +1,4 @@
@@ -272,7 +342,7 @@ index 2952a8c9..ee2e686b 100644
  import '../shared/scaffold/widgets/page_scaffold.dart';
  import 'dart:io' show Platform;
  import 'package:flutter/material.dart';
-@@ -29,9 +30,19 @@ class MinePage extends ConsumerWidget {
+@@ -29,9 +30,20 @@ class MinePage extends ConsumerWidget {
    const MinePage({super.key});
    @override
    Widget build(BuildContext context, WidgetRef ref) {
@@ -285,7 +355,8 @@ index 2952a8c9..ee2e686b 100644
 -        .push(MaterialPageRoute<void>(builder: (_) => page));
 +    void open(Widget page) {
 +      final show = plus.DetailScope.of(context);
-+      if (show != null && (page is AppearanceSettingsPage || page is plus.PlusSettings || page is AboutPage)) {
++      if (show != null && (page is AppearanceSettingsPage || page is plus.PlusSettings || page is AboutPage ||
++          page is SmartBillingPage || page is DataManagementPage || page is AutomationPage)) {
 +        show(page.runtimeType, plus.SettingsPane(page));
 +        return;
 +      }
@@ -294,7 +365,7 @@ index 2952a8c9..ee2e686b 100644
      Widget row(String title, String subtitle, String icon, VoidCallback onTap,
              {bool highlight = false, Widget? trailing}) =>
          BeeMenuRow(
-@@ -101,6 +112,8 @@ class MinePage extends ConsumerWidget {
+@@ -101,6 +113,8 @@ class MinePage extends ConsumerWidget {
          backgroundColor: BeeCardTheme.of(context).canvas,
          body: Column(children: [
            BeePageHeader(title: l.mineTitle, actions: [
@@ -418,7 +489,7 @@ index a9b6dbe1..dbbbe1f7 100644
              BeeIconButton(
                  label: hidden ? l.v4AmountsShow : l.v4AmountsHide,
 diff --git a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
-index 59ca9a31..5fe82dee 100644
+index 59ca9a31..e36a38ce 100644
 --- a/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
 +++ b/lib/pages/transaction/recording/bindings/amount_editor_sheet.dart
 @@ -1,3 +1,4 @@
@@ -426,7 +497,7 @@ index 59ca9a31..5fe82dee 100644
  import 'dart:async';
  import 'dart:io';
  import 'package:intl/intl.dart';
-@@ -1336,7 +1337,13 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1336,7 +1337,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                    ? _buildCurrencySection(context,
                        compactInline: compactConversion)
                    : null);
@@ -435,13 +506,14 @@ index 59ca9a31..5fe82dee 100644
 +            final frame = child as RecordingFrame;
 +            return plus.RecordingPanes(
 +              category: frame.category, fit: frame.fitCategory, authors: frame.authors,
-+              amount: frame.amount, details: frame.details, keypad: frame.keypad,
++              amount: frame.amount, details: frame.details,
++              keypad: (height, gap) => (frame.keypad as RecordingKeypad).spaced(height, gap),
 +              keyboard: frame.keyboardVisible, actions: frame.actions);
 +          }, child: RecordingFrame(
                amount: amountCard,
                details: details,
                category: widget.categorySection ?? const SizedBox.shrink(),
-@@ -1369,7 +1376,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
+@@ -1369,7 +1377,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                        ? l10n.commonSave
                        : widget.blockedSubmitLabel ??
                            l10n.v4RecordingSelectCategory,
@@ -477,6 +549,51 @@ index db4bd4fe..a2dcfe8c 100644
                  ]))));
    }
  }
+diff --git a/packages/beecount_business_ui/lib/src/recording/recording_components.dart b/packages/beecount_business_ui/lib/src/recording/recording_components.dart
+index aac2fbb3..ab924001 100644
+--- a/packages/beecount_business_ui/lib/src/recording/recording_components.dart
++++ b/packages/beecount_business_ui/lib/src/recording/recording_components.dart
+@@ -525,7 +525,13 @@ class RecordingKeypad extends StatelessWidget {
+       required this.onBackspace,
+       required this.onClear,
+       required this.deleteLabel,
+-      this.compact = false});
++      this.compact = false, this.keyHeight, this.gap = 5});
++  final double? keyHeight;
++  final double gap;
++  RecordingKeypad spaced(double height, double spacing) => RecordingKeypad(
++      compact: compact, onDigit: onDigit, onOperator: onOperator,
++      onBackspace: onBackspace, onClear: onClear, deleteLabel: deleteLabel,
++      keyHeight: height, gap: spacing);
+   final bool compact;
+   final ValueChanged<String> onDigit;
+   final ValueChanged<String> onOperator;
+@@ -560,14 +566,14 @@ class RecordingKeypad extends StatelessWidget {
+         children: List.generate(
+             4,
+             (row) => Padding(
+-                  padding: EdgeInsets.only(bottom: row == 3 ? 0 : 5),
++                  padding: EdgeInsets.only(bottom: row == 3 ? 0 : gap),
+                   child: Row(
+                       children: List.generate(4, (column) {
+                     final value = keys[row * 4 + column];
+                     final op = column == 3;
+                     return Expanded(
+                         child: Padding(
+-                      padding: EdgeInsets.only(right: column == 3 ? 0 : 5),
++                      padding: EdgeInsets.only(right: column == 3 ? 0 : gap),
+                       child: Semantics(
+                         label: value == '⌫' ? deleteLabel : value,
+                         excludeSemantics: true,
+@@ -598,7 +604,7 @@ class RecordingKeypad extends StatelessWidget {
+                                     ? onOperator(value)
+                                     : onDigit(value),
+                             child: SizedBox(
+-                                height: compact ? 44 : 46,
++                                height: keyHeight ?? (compact ? 44 : 46),
+                                 child: Center(
+                                     child: value == '⌫'
+                                         ? const BeeLineIcon('Delete', size: 20)
 diff --git a/pubspec.yaml b/pubspec.yaml
 index 4fc07fe1..4864e576 100644
 --- a/pubspec.yaml

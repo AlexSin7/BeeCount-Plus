@@ -134,18 +134,32 @@ class PlusMaster extends StatelessWidget {
   final Widget child;
   final String hint;
   final Widget? placeholder;
+  final bool single;
   const PlusMaster(
-      {super.key, required this.child, required this.hint, this.placeholder});
+      {super.key,
+      required this.child,
+      required this.hint,
+      this.single = false,
+      this.placeholder});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
       valueListenable: features,
       child: child,
       builder: (c, f, w) => !f.layout
           ? w!
-          : MasterDetail(
-              enabled: true,
-              empty: placeholder ?? Center(child: Text(hint)),
-              child: w!));
+          : single
+              ? LayoutBuilder(
+                  builder: (context, bounds) => Center(
+                      child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth: bounds.maxWidth >= 720
+                                  ? 510
+                                  : bounds.maxWidth),
+                          child: w)))
+              : MasterDetail(
+                  enabled: true,
+                  empty: placeholder ?? Center(child: Text(hint)),
+                  child: w!));
 }
 
 class GroupStore {
@@ -221,7 +235,8 @@ AccountRef resolve(Iterable<AccountRef> accounts, String id, String code) {
 }
 
 class RecordingPanes extends StatelessWidget {
-  final Widget category, amount, details, keypad, actions;
+  final Widget category, amount, details, actions;
+  final Widget Function(double height, double gap) keypad;
   final Widget? authors;
   final bool fit, keyboard;
   const RecordingPanes(
@@ -238,7 +253,7 @@ class RecordingPanes extends StatelessWidget {
   Widget build(BuildContext context) => SafeArea(
       child: AdaptivePair(
           enabled: true,
-          points: const Breakpoints(minHeight: 0),
+          points: const Breakpoints(minHeight: 0, ratio: .49),
           primary: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(children: [
@@ -248,14 +263,26 @@ class RecordingPanes extends StatelessWidget {
                         : SingleChildScrollView(child: category)),
                 if (authors != null) authors!
               ])),
-          secondary: ListView(padding: const EdgeInsets.all(16), children: [
-            amount,
-            const SizedBox(height: 8),
-            details,
-            const SizedBox(height: 8),
-            if (!keyboard) keypad,
-            actions
-          ])));
+          secondary: LayoutBuilder(builder: (context, box) {
+            final gap = (box.maxHeight / 55).clamp(6.0, 10.0);
+            final compact = MediaQuery.sizeOf(context).height < 720;
+            final header = compact ? 90.0 : 214.0;
+            final height = ((box.maxHeight - 32 - 44 - header - 7 * gap) / 4)
+                .clamp(44.0, 86.0);
+            return ListView(
+                padding: const EdgeInsets.fromLTRB(4, 16, 16, 16),
+                children: [
+                  amount,
+                  SizedBox(height: gap),
+                  details,
+                  SizedBox(height: gap * 1.5),
+                  if (!keyboard) ...[
+                    keypad(height, gap),
+                    SizedBox(height: gap * 1.5)
+                  ],
+                  actions
+                ]);
+          })));
 }
 
 class SettingsPane extends StatelessWidget {
@@ -272,5 +299,46 @@ class SettingsPane extends StatelessWidget {
                   if (context.mounted) close?.call();
                 })
             ]);
+  }
+}
+
+/// Keep the period summary, conversion note and report actions together.
+/// Each chart uses its natural height, independent of the adjacent column.
+class InsightColumns extends StatelessWidget {
+  const InsightColumns(
+      {super.key,
+      required this.warning,
+      required this.summary,
+      required this.note,
+      required this.charts,
+      required this.empty,
+      required this.reports});
+  final Widget? warning, note;
+  final Widget summary, reports;
+  final List<Widget> charts;
+  final bool empty;
+  @override
+  Widget build(BuildContext context) {
+    Widget column(List<Widget> items) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, item) in items.indexed) ...[
+            if (i > 0) const SizedBox(height: 12),
+            item
+          ]
+        ]);
+    return column([
+      if (warning != null) warning!,
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: column([
+          summary,
+          if (note != null) note!,
+          if (!empty && charts.length > 1) charts.first,
+          reports
+        ])),
+        const SizedBox(width: 16),
+        Expanded(child: column(charts.length > 1 ? charts.sublist(1) : charts)),
+      ])
+    ]);
   }
 }
