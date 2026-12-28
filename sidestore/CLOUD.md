@@ -13,7 +13,7 @@
 | ios-release | 同预演，另加 CLOUDFLARE_ACCOUNT_ID、CLOUDFLARE_API_TOKEN | 无 |
 
 1. 在保留原配置的 Mac 上运行 `sidestore/configure-cloud.sh` 做只读预检。确认有授权并核对 gh 账号后，运行 `sidestore/configure-cloud.sh --configure-private` 写入三组原有身份及订阅配置，会替换同名值。不要粘贴到对话。保留本机备份。
-2. XCODE_VERSION 填 macos-15 镜像可用且经审核的版本号，对应 Xcode_版本.app。工作流使用 Python 3.12，在临时目录安装并检查 CocoaPods 1.16.2，校验 Flutter 3.27.3 固定提交。发布令牌仅限原 Cloudflare 账户的目标 Worker 所需权限，单独通过私有环境设置。不得使用全局密钥。确认该账户和原订阅域名对应。
+2. XCODE_VERSION 填 xcode-27 镜像可用且经审核的版本号（当前 27.2，折叠屏接口要求 iOS SDK 27.1 及以上），对应 Xcode_版本.app。工作流使用 Python 3.12，在临时目录安装并检查 CocoaPods 1.16.2，校验 Flutter 3.27.3 固定提交。发布令牌仅限原 Cloudflare 账户的目标 Worker 所需权限，单独通过私有环境设置。不得使用全局密钥。确认该账户和原订阅域名对应。
 3. 正式发布时先完成测试、许可与公开标签审查，按 [发布清单](../docs/RELEASES.md) 发布完整源码 ZIP。publish 和 resume 必须选择包含 cloud.py 的新版本，不能移动旧标签。保护私有 main，审批前复核所选公开提交中的所有构建与发布脚本，工作流会执行它们。
 
 ## 操作和恢复
