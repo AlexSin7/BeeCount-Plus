@@ -7,10 +7,12 @@ class GroupsPage extends StatefulWidget {
   final VoidCallback create, refresh;
   final bool hidden;
   final BankBatch? batch;
+  final BankFormStyle Function(BuildContext) style;
   final Future<List<AccountRef>> Function()? snapshot;
   const GroupsPage(
       {super.key,
       this.batch,
+      required this.style,
       this.snapshot,
       required this.accounts,
       required this.rates,
@@ -69,28 +71,19 @@ class _GroupsState extends State<GroupsPage> {
       return;
     }
     if (!mounted) return;
-    final plan = await showDialog<BankPlan>(
-        context: context, builder: (_) => const BankWizard());
-    if (plan == null || !mounted) return;
-    if (batch == null || widget.hidden) return;
-    final lines = plan.rows
-        .map((r) =>
-            '${r.name}  ${decimal(nativeMinor(r.code, r.opening), scale(r.code))}')
-        .join('\n');
-    if (groups.any(
-            (g) => g.name.toLowerCase() == plan.group.name.toLowerCase()) ||
-        widget.accounts.any((a) => plan.rows
-            .any((row) => row.name.toLowerCase() == a.label.toLowerCase()))) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(t(
-              '已存在同名账户，请改用关联已有账户。',
-              'Duplicate name. Link the existing accounts instead.',
-              '已有同名帳戶，請關聯現有帳戶。'))));
-      return;
-    }
-    if (!await confirm(
-            '${t("确认创建以下原生账户？", "Create these accounts?", "確認建立以下原生帳戶？")}\n$lines') ||
-        !mounted) return;
+    final plan = await Navigator.push<BankPlan>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => BankWizard(
+                style: widget.style,
+                duplicate: (plan) =>
+                    groups.any((g) =>
+                        g.name.trim().toLowerCase() ==
+                        plan.group.name.toLowerCase()) ||
+                    widget.accounts.any((a) => plan.rows.any((r) =>
+                        r.name.toLowerCase() ==
+                        a.label.trim().toLowerCase())))));
+    if (plan == null || !mounted || batch == null || widget.hidden) return;
     try {
       await local.createBank(groups, plan, batch);
     } catch (_) {
