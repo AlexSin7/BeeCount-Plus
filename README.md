@@ -22,7 +22,7 @@
 
 [源码与历史版本索引](docs/RELEASES.md) · [公开发行页](https://github.com/AlexSin7/BeeCount-Plus/releases/tag/v0.1.10)。仅公开源码，个人安装包单独保存。
 
-0.1.9 完整源码 ZIP 的 SHA-256 为 `6dbd8fe29d4ccb202ecf47d3f7cbf75b8a84061e3c3a1e76efd3f8596fb933e7`。校验对象为 Release 中的 `source-7b70054377c6b2eca805e998d98115b4d81b5569.zip`。
+0.1.10 完整源码 ZIP 的 SHA-256 为 `5595d480c69ba3a9a8f5adb5498a71a6472f8f9abc5ea9dbb8e2596e92214692`。校验对象为 Release 中的 `source-5a87baf9d7041f1629104d2ddd5571b82d4a372e.zip`。
 
 ```bash
 git clone --recurse-submodules https://github.com/AlexSin7/BeeCount-Plus.git
