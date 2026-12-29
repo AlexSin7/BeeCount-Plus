@@ -223,7 +223,7 @@ index c3a6181b..8714e470 100644
 +  }
 +}
 diff --git a/lib/pages/account/account_detail_page.dart b/lib/pages/account/account_detail_page.dart
-index 965678f2..5f5511d1 100644
+index 965678f2..37f781f3 100644
 --- a/lib/pages/account/account_detail_page.dart
 +++ b/lib/pages/account/account_detail_page.dart
 @@ -1,3 +1,4 @@
@@ -231,28 +231,42 @@ index 965678f2..5f5511d1 100644
  import 'dart:async';
  import 'package:beecount_business_ui/beecount_business_ui.dart';
  import 'package:beecount_ui/beecount_ui.dart';
-@@ -33,8 +34,10 @@ class AccountDetailPage extends ConsumerStatefulWidget {
+@@ -33,8 +34,14 @@ class AccountDetailPage extends ConsumerStatefulWidget {
      super.key,
      required this.account,
      this.initialExpandStatement = false,
 +    this.embedded = false,
++    this.groupTitle, this.groupTotal, this.groupBack, this.currencies,
    });
    final db.Account account;
 +  final bool embedded;
++  final String? groupTitle, groupTotal;
++  final VoidCallback? groupBack;
++  final Widget? currencies;
    final bool initialExpandStatement;
    @override
    ConsumerState<AccountDetailPage> createState() => _AccountDetailPageState();
-@@ -87,7 +90,7 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage>
+@@ -86,14 +93,16 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage>
+               return V4PageScaffold(
                    body: Column(children: [
                  BeePageHeader(
-                     title: l.v4AccountDetailTitle,
+-                    title: l.v4AccountDetailTitle,
 -                    leading: const BackButton(),
-+                    leading: widget.embedded ? null : BackButton(onPressed: plus.DetailBack.of(context)),
++                    title: widget.groupTitle ?? l.v4AccountDetailTitle,
++                    subtitle: widget.groupTotal,
++                    leading: widget.groupBack != null ? BackButton(onPressed: widget.groupBack) : widget.embedded ? null : BackButton(onPressed: plus.DetailBack.of(context)),
                      actions: [
                        BeeIconButton(
                            label: l.commonMore,
+                           icon: const BeeLineIcon('Ellipsis'),
+                           onPressed: () => _perform(_menu))
+                     ]),
++                if (widget.currencies != null) widget.currencies!,
+                 Expanded(
+                     child: c.error != null && !c.hasLoaded
+                         ? Center(
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..47cf689d 100644
+index 6228e119..847d06e6 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
 @@ -1,3 +1,7 @@
@@ -272,7 +286,7 @@ index 6228e119..47cf689d 100644
  import '../../utils/ui_scale_extensions.dart';
  import '../../utils/account_type_utils.dart';
  import '../../utils/credit_card_statement.dart';
-@@ -103,15 +107,141 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -103,15 +107,142 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
      super.dispose();
    }
  
@@ -329,6 +343,7 @@ index 6228e119..47cf689d 100644
 +    else if(plus.features.value.currency) { _groups(mode); }
 +  }
 +
++  @override
 +  void _groups([String? action]) => Navigator.push(context, MaterialPageRoute<void>(
 +    builder: (_) => Consumer(builder: (context, ref, _) {
 +      final accounts = ref.watch(allAccountsStreamProvider).asData?.value ?? <db.Account>[];
@@ -414,7 +429,7 @@ index 6228e119..47cf689d 100644
              DecoratedBox(
                  decoration: BoxDecoration(
                      shape: BoxShape.circle,
-@@ -122,14 +252,25 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -122,14 +253,31 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
                  child: BeeIconButton(
                      label: l.accountAddTooltip,
                      icon: const BeeLineIcon('Plus'),
@@ -432,7 +447,13 @@ index 6228e119..47cf689d 100644
 +          (id: a.syncId!, code: a.currency, label: a.name, balance: plus.balanceOf(a.currency,stats?[a.id]?.balance))],
 +        hidden: ref.watch(hideAmountsProvider),
 +        prices: {if (rates != null) for (final r in rates.entries) r.key:r.value.rate, ref.watch(baseCurrencyProvider):'1'},
-+        detail: (id) => AccountDetailPage(account: all.singleWhere((a) => a.syncId == id),embedded:true),
++        types: {for(final a in all) if(a.syncId!=null) a.syncId!:accountTypeOrder.contains(a.type) ? a.type : 'other'},
++        detail: (id,title,total,codes,current,change,back) => AccountDetailPage(
++          account: all.singleWhere((a) => a.syncId == id), embedded:true,
++          groupTitle:title, groupTotal:total, groupBack:back,
++          currencies: Padding(padding:const EdgeInsets.fromLTRB(17,0,17,8),child:BeeSegmented<String>(
++            key:const Key('bank-currencies'),items:[for(final code in codes) BeeSegment(code,code)],
++            value:current,onChanged:change))),
 +        builder:(context,book) => plus.PlusMaster(hint: l.accountsTitle,
 +          initialSelection: book.groups.firstOrNull?.id ?? (first?.id, first?.syncId),
 +          validSelections: {for (final a in visible ?? <db.Account>[]) (a.id,a.syncId),for(final g in book.groups) g.id},
@@ -467,18 +488,19 @@ index 40a97e8c..80ae5069 100644
      }
    }
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
-index 927a9bc2..feb8a474 100644
+index 927a9bc2..e533b2ab 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
 +++ b/lib/pages/account/overview/bindings/account_overview.dart
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  part of '../../accounts_page.dart';
  
  mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
 +  Future<void> _chooseAdd();
++  void _groups([String? action]);
    String _assetAccountFilter = 'all';
    bool _assetOriginalCurrency = false;
    String? _assetCurrency;
-@@ -29,10 +30,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -29,10 +31,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
      return accountsAsync.when(
        skipLoadingOnReload: true,
        data: (accounts) {
@@ -492,14 +514,6 @@ index 927a9bc2..feb8a474 100644
              ? 8.0.scaled(context, ref) +
                  56 +
                  MediaQuery.of(context).padding.bottom +
-@@ -97,6 +99,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
-                           .any((a) => !a.hidden && isLiabilityType(a.type))))
-                 BeeSurface(child: BeeStatus(label: l10n.widgetNoAccounts)),
- 
-+              ...book.tiles(context),
-               // 2. 资产账户分组
-               if (_assetAccountFilter != 'liabilities')
-                 ..._buildClassificationSection(
 @@ -287,7 +290,7 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
                    child: BeeButton(
                      label: l10n.accountsEmptyAction,
@@ -527,7 +541,44 @@ index 927a9bc2..feb8a474 100644
      ]);
    }
  
-@@ -800,6 +803,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+@@ -643,20 +646,26 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
+   }) {
+     // 检查此分类下是否有在用(非隐藏)账户 —— 账户隐藏 #240:隐藏账户移入
+     // 底部「已隐藏」分区(HiddenAccountsSectionBinding),此处只看在用账户。
+-    final hasAccounts = typeOrder.any((type) =>
+-        groups.containsKey(type) && groups[type]!.any((a) => !a.hidden));
+-    if (!hasAccounts) return [];
+-
++    final book = plus.AssetBook.of(context);
++    final extra = <String, List<Widget>>{};
++    for (final g in book.groups) {
++      final type = book.typeOf(g);
++      if (!typeOrder.contains(type)) continue;
++      final amount = book.total(context, g, symbol: getDistinctCurrencySymbol(g.display));
++      (extra[type] ??= []).add(plus.AssetHighlight(
++        key: ValueKey('asset-bank-${g.id}'), id:g.id,
++        child: BeeCompactAccountRow(name:g.name, subtitle:g.links.keys.join(' · '),
++          amount:amount, hidden:accountDisplay.hidden, icon:AccountTypeIcon(type:type,size:19),
++          onTap:()=>book.open(context,g), onEdit:_groups)));
++    }
+     return [
+-      // 类型分组(排除隐藏账户,账户隐藏 #240)
+-      ...typeOrder
+-          .where((type) =>
+-              groups.containsKey(type) && groups[type]!.any((a) => !a.hidden))
+-          .map((type) {
+-        final groupList = groups[type]!.where((a) => !a.hidden).toList();
++      ...typeOrder.where((type) => extra.containsKey(type) ||
++          (groups[type]?.any((a) => !a.hidden) ?? false)).map((type) {
++        final groupList = (groups[type] ?? const <db.Account>[]).where((a) => !a.hidden).toList();
+         return AccountTypeGroupBinding(
+           key: ValueKey('account-type-$type'),
+           compact: true,
++          extraRows: extra[type] ?? const [],
+           type: type,
+           accounts: groupList,
+           primaryColor: primaryColor,
+@@ -800,6 +809,11 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
      db.Account account, {
      bool expandStatement = false,
    }) {
@@ -553,7 +604,7 @@ index 61c6c57f..6175e1ce 100644
                            leading: const BeeLineIcon('Plus'),
                            onTap: () => next(
 diff --git a/lib/pages/account/overview/widgets/account_sections.dart b/lib/pages/account/overview/widgets/account_sections.dart
-index d7b43a01..03f23da5 100644
+index d7b43a01..67f82680 100644
 --- a/lib/pages/account/overview/widgets/account_sections.dart
 +++ b/lib/pages/account/overview/widgets/account_sections.dart
 @@ -1,3 +1,4 @@
@@ -561,7 +612,36 @@ index d7b43a01..03f23da5 100644
  import '../../../../utils/format_utils.dart';
  import 'package:beecount_ui/beecount_ui.dart';
  import 'package:beecount_business_ui/beecount_business_ui.dart';
-@@ -579,7 +580,7 @@ class AccountCardBinding extends ConsumerWidget {
+@@ -126,6 +127,7 @@ class AccountCardDisplayData {
+
+ class AccountTypeGroupBinding extends ConsumerStatefulWidget {
+   final String type;
++  final List<Widget> extraRows;
+   final List<db.Account> accounts;
+   final bool compact;
+   final Color primaryColor;
+@@ -140,6 +142,7 @@ class AccountTypeGroupBinding extends ConsumerStatefulWidget {
+   const AccountTypeGroupBinding({
+     super.key,
+     this.compact = false,
++    this.extraRows = const [],
+     required this.type,
+     required this.accounts,
+     required this.primaryColor,
+@@ -167,10 +170,11 @@ class _AccountTypeGroupState extends ConsumerState<AccountTypeGroupBinding> {
+     if (widget.compact) {
+       return BeeAssetTypeGroup(
+           title: getAccountTypeLabel(context, widget.type),
+-          count: widget.accounts.length,
++          count: widget.accounts.length + widget.extraRows.length,
+           expanded: _expanded,
+           onToggle: () => setState(() => _expanded = !_expanded),
+           children: [
++            ...widget.extraRows,
+             for (final account in widget.accounts)
+               AccountCardBinding(
+                   key: ValueKey(account.id),
+@@ -579,7 +583,7 @@ class AccountCardBinding extends ConsumerWidget {
            account.note?.isNotEmpty == true)
          account.note!
      ].join(' · ');
@@ -570,7 +650,7 @@ index d7b43a01..03f23da5 100644
          name: account.name,
          subtitle: metadata,
          amount: balance == null ? '—' : amount(balance),
-@@ -614,7 +615,7 @@ class AccountCardBinding extends ConsumerWidget {
+@@ -614,7 +618,7 @@ class AccountCardBinding extends ConsumerWidget {
              creditMissingBillingDay || creditMissingPaymentDueDay,
          onRestore: onRestore,
          restoreLabel: l.accountRestore,

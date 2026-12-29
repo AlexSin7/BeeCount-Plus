@@ -3,6 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:beecount_adapter/beecount_adapter.dart';
 
 void main() {
+  test('母账户金额分组保留符号、币种精度和大整数', () {
+    expect(groupBalanceText(BigInt.from(1460000), 'CNY'), '14,600');
+    expect(groupBalanceText(BigInt.from(-120050), 'HKD'), '-1,200.5');
+    expect(groupBalanceText(BigInt.from(1234001), 'KWD'), '1,234.001');
+    expect(groupBalanceText(BigInt.parse('9007199254740993'), 'JPY'),
+        '9,007,199,254,740,993');
+    expect(groupBalanceText(BigInt.zero, 'USD', trim: false), '0.00');
+  });
   late Directory dir;
   late GroupStore store;
   late BankPlan plan;

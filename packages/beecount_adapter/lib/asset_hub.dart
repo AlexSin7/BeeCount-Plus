@@ -6,7 +6,15 @@ class AssetHub extends StatefulWidget {
   final List<AccountRef> accounts;
   final Map<String, String> prices;
   final bool hidden;
-  final Widget Function(String id) detail;
+  final Widget Function(
+      String id,
+      String title,
+      String total,
+      List<String> codes,
+      String selected,
+      ValueChanged<String> change,
+      VoidCallback? back) detail;
+  final Map<String, String> types;
   final Widget Function(BuildContext context, AssetBook book) builder;
   const AssetHub(
       {super.key,
@@ -14,6 +22,7 @@ class AssetHub extends StatefulWidget {
       required this.prices,
       required this.hidden,
       required this.detail,
+      required this.types,
       required this.builder});
   @override
   State<AssetHub> createState() => _AssetHubState();
@@ -73,6 +82,16 @@ class _AssetScope extends InheritedWidget {
   bool updateShouldNotify(_AssetScope old) => true;
 }
 
+// Group the integer part without converting a monetary value to double.
+String groupBalanceText(BigInt units, String code, {bool trim = true}) {
+  final parts = decimal(units.abs(), scale(code)).split('.');
+  final whole = parts.first
+      .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+  var fraction = parts.length == 2 ? parts.last : '';
+  if (trim) fraction = fraction.replaceFirst(RegExp(r'0+$'), '');
+  return '${units.isNegative ? '-' : ''}$whole${fraction.isEmpty ? '' : '.$fraction'}';
+}
+
 class AssetBook {
   final AssetHub host;
   final List<Group> groups = [];
@@ -94,7 +113,7 @@ class AssetBook {
   }
   static AssetBook of(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<_AssetScope>()!.book;
-  String total(BuildContext context, Group g) {
+  String total(BuildContext context, Group g, {String? symbol}) {
     if (host.hidden) return '••••';
     final balances = <String, BigInt>{};
     for (final e in g.links.entries) {
@@ -105,56 +124,38 @@ class AssetBook {
     final n = value(balances, g.display, host.prices);
     return n == null
         ? tr(context, '缺少汇率', 'Missing rate', '缺少匯率')
-        : '${g.display} ${decimal(n, scale(g.display))}';
+        : '${symbol ?? '${g.display} '}${groupBalanceText(n, g.display, trim: symbol != null)}';
   }
 
-  Widget detail(Group g) => _BankDetail(key: ValueKey(g.id), groupId: g.id);
-  Iterable<Widget> tiles(BuildContext c) sync* {
-    for (final g in groups) {
-      final selected = DetailScope.selection(c) == g.id;
-      yield Card(
-          key: ValueKey('asset-bank-${g.id}'),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-              selected: selected,
-              selectedTileColor:
-                  Theme.of(c).colorScheme.primary.withValues(alpha: .11),
-              leading: g.icon == '🏦'
-                  ? const Icon(Icons.account_balance_outlined)
-                  : Text(g.icon, style: const TextStyle(fontSize: 23)),
-              title: Text(g.name),
-              subtitle: Text('${g.links.keys.join(' · ')}\n${total(c, g)}'),
-              isThreeLine: true,
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                final show = DetailScope.of(c);
-                if (show != null) {
-                  show(g.id, detail(g));
-                } else {
-                  Navigator.push(
-                      c,
-                      MaterialPageRoute(
-                          builder: (context) =>
-                              ValueListenableBuilder<AssetBook?>(
-                                  valueListenable: live,
-                                  builder: (_, latest, __) => RouteGuard(
-                                      child: Scaffold(
-                                          appBar: AppBar(title: Text(g.name)),
-                                          body: latest == null
-                                              ? const SizedBox.shrink()
-                                              : _AssetScope(
-                                                  book: latest,
-                                                  child: detail(g)))))));
-                }
-              }));
+  Widget detail(Group g, {bool route = false}) =>
+      _BankDetail(key: ValueKey(g.id), groupId: g.id, route: route);
+  // Match the default account type. Never fabricate a database row.
+  String typeOf(Group g) => host.types[g.links[g.record]]!;
+
+  void open(BuildContext c, Group g) {
+    final show = DetailScope.of(c);
+    if (show != null) {
+      show(g.id, detail(g));
+      return;
     }
+    Navigator.push(
+        c,
+        MaterialPageRoute<void>(
+            builder: (context) => ValueListenableBuilder<AssetBook?>(
+                valueListenable: live,
+                builder: (_, latest, __) => Scaffold(
+                    body: latest == null
+                        ? const SizedBox.shrink()
+                        : _AssetScope(
+                            book: latest, child: detail(g, route: true))))));
   }
 }
 
 class _BankDetail extends StatefulWidget {
   final String groupId;
 
-  const _BankDetail({super.key, required this.groupId});
+  final bool route;
+  const _BankDetail({super.key, required this.groupId, required this.route});
   @override
   State<_BankDetail> createState() => _BankDetailState();
 }
@@ -165,45 +166,36 @@ class _BankDetailState extends State<_BankDetail> {
   Widget build(BuildContext context) {
     final book = AssetBook.of(context);
     final g = book.groups.where((g) => g.id == widget.groupId).firstOrNull;
+    final back = DetailBack.of(context) ??
+        (widget.route ? () => Navigator.maybePop(context) : null);
     if (g == null)
-      return Center(
-          child: Text(tr(context, '账户关联已变化，请返回核对',
-              'Account links changed. Go back to review.', '帳戶關聯已變更，請返回核對')));
+      return RouteGuard(
+          child: SafeArea(
+              child: Column(children: [
+        if (back != null)
+          Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: BackButton(onPressed: back)),
+        Expanded(
+            child: Center(
+                child: Text(tr(
+                    context,
+                    '账户关联已变化，请返回核对',
+                    'Account links changed. Go back to review.',
+                    '帳戶關聯已變更，請返回核對'))))
+      ])));
     final code = selection ?? book.selectedCodes[g.id] ?? g.record;
     final current = g.links.containsKey(code) ? code : g.record;
-    final close = DetailBack.of(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(children: [
-            if (close != null) BackButton(onPressed: close),
-            Expanded(
-                child: Text('${g.name}  ·  ${book.total(context, g)}',
-                    style: Theme.of(context).textTheme.titleMedium,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis))
-          ])),
-      SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
-            for (final c in g.links.keys)
-              Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                      key: ValueKey('bank-code-$c'),
-                      label: Text(c),
-                      selected: c == current,
-                      onSelected: (_) => setState(() {
-                            selection = c;
-                            book.selectedCodes[g.id] = c;
-                          })))
-          ])),
-      Expanded(
-          child: KeyedSubtree(
-              key: ValueKey(g.links[current]),
-              child: book.host.detail(g.links[current]!)))
-    ]);
+    return KeyedSubtree(
+        key: ValueKey(g.links[current]),
+        child: book.host.detail(g.links[current]!, g.name,
+            book.total(context, g), g.links.keys.toList(), current, (next) {
+          if (next == current || !g.links.containsKey(next)) return;
+          setState(() {
+            selection = next;
+            book.selectedCodes[g.id] = next;
+          });
+        }, back));
   }
 }
 

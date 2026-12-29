@@ -1,3 +1,5 @@
+import 'package:beecount_business_ui/beecount_business_ui.dart'
+    show BeeCompactAccountRow, BeeAssetTypeGroup;
 import 'package:beecount/pages/category/category_manage_page.dart';
 import 'package:beecount/pages/category/category_edit_page.dart';
 import 'package:beecount/providers/security_providers.dart';
@@ -616,6 +618,30 @@ void main() {
       await t.pumpWidget(UncontrolledProviderScope(
           container: scope,
           child: MaterialApp(
+              builder: (context, child) {
+                final size = MediaQuery.sizeOf(context);
+                return ProtectedViewport(
+                    metrics: size.width == 457
+                        ? const [
+                            457,
+                            678,
+                            0,
+                            80,
+                            0,
+                            377,
+                            12,
+                            457,
+                            161,
+                            -2,
+                            1,
+                            387,
+                            190,
+                            443,
+                            650
+                          ]
+                        : const [],
+                    child: child!);
+              },
               theme: beeTheme(brightness: Brightness.dark).copyWith(
                   textTheme:
                       ThemeData.dark().textTheme.apply(fontFamily: 'Review')),
@@ -733,14 +759,38 @@ void main() {
       expect(after.where((a) => a.name.startsWith('海湾银行')).length, 2);
       await wait();
       expect(find.byType(GroupsPage), findsNothing);
-      expect(find.text('海湾银行'), findsOneWidget);
-      expect(find.textContaining('14600.00'), findsWidgets);
+      final bankRow = find.ancestor(
+          of: find.text('海湾银行'), matching: find.byType(BeeCompactAccountRow));
+      final bankGroup =
+          find.ancestor(of: bankRow, matching: find.byType(BeeAssetTypeGroup));
+      final hkd = find.descendant(
+          of: find.byKey(const Key('bank-currencies')),
+          matching: find.text('HKD'));
+      Future<void> revealBank() async {
+        final list = find
+            .descendant(
+                of: find.byType(AccountsPage), matching: find.byType(ListView))
+            .first;
+        for (var i = 0;
+            i < 6 && bankRow.hitTestable().evaluate().isEmpty;
+            i++) {
+          await t.drag(list, const Offset(0, -210));
+          await wait();
+        }
+        expect(bankRow, findsOneWidget);
+      }
+
+      await revealBank();
+      expect(t.widget<BeeAssetTypeGroup>(bankGroup).count, 1);
+      expect(t.widget<BeeCompactAccountRow>(bankRow).subtitle, 'CNY · HKD');
+      expect(t.widget<BeeCompactAccountRow>(bankRow).amount, equals('¥14,600'));
+      expect(find.textContaining('14,600'), findsWidgets);
       final totals = await repo.getNetWorthBreakdownByCurrency();
       expect(totals['CNY']!.netWorth, 20000);
       expect(totals['HKD']!.netWorth, 10000);
       expect(totals['USD']!.netWorth, 900);
-      expect(find.byKey(const Key('bank-code-HKD')), findsOneWidget);
-      await t.tap(find.byKey(const Key('bank-code-HKD')));
+      expect(hkd, findsOneWidget);
+      await t.tap(hkd);
       await wait();
       expect(
           t
@@ -764,18 +814,83 @@ void main() {
               .account
               .currency,
           'HKD');
+      await repo.createAccount(
+          ledgerId: 1,
+          name: '日常储蓄卡',
+          type: 'bank_card',
+          currency: 'CNY',
+          initialBalance: 0,
+          syncId: 'test-single-card');
+      await wait();
+      t.view.physicalSize = const Size(457, 678);
+      await wait();
+      await revealBank();
+      expect(t.widget<BeeAssetTypeGroup>(bankGroup).count, 2);
+      expect(
+          find.descendant(
+              of: bankGroup, matching: find.byType(BeeCompactAccountRow)),
+          findsNWidgets(2));
+      final groupLabel = find.textContaining('银行卡  2');
+      await t.ensureVisible(groupLabel);
+      await wait();
+      await t.tap(groupLabel);
+      await wait();
+      expect(bankRow, findsNothing);
+      await t.tap(groupLabel);
+      await wait();
+      await t.ensureVisible(find.text('日常储蓄卡'));
+      await wait();
+      expect(
+          t.getRect(bankRow).width,
+          t
+              .getRect(find.ancestor(
+                  of: find.text('日常储蓄卡'),
+                  matching: find.byType(BeeCompactAccountRow)))
+              .width);
+      if (const bool.fromEnvironment('BANK_CAPTURE'))
+        await expectLater(find.byKey(key), matchesGoldenFile('fold-list.png'));
+      await t.tap(bankRow);
+      await wait();
+      for (final size in [
+        const Size(457, 678),
+        const Size(320, 660),
+        const Size(951, 669),
+        const Size(457, 678)
+      ]) {
+        t.view.physicalSize = size;
+        await wait();
+        expect(find.byType(BackButton), findsOneWidget);
+        expect(find.text('海湾银行'), findsOneWidget);
+        expect(
+            t
+                .widget<AccountDetailPage>(find.byType(AccountDetailPage))
+                .account
+                .currency,
+            'HKD');
+        final list = t.getRect(find.byKey(const Key('account-detail-content')));
+        expect(list.width, size.width == 457 ? 377 : size.width);
+        expect(t.takeException(), isNull);
+      }
+      if (const bool.fromEnvironment('BANK_CAPTURE'))
+        await expectLater(find.byType(AccountDetailPage),
+            matchesGoldenFile('fold-detail.png'));
+      await t.tap(find.byType(BackButton));
+      await wait();
+      expect(bankRow, findsOneWidget);
+      t.view.physicalSize = const Size(951, 669);
+      await wait();
       if (const bool.fromEnvironment('BANK_CAPTURE'))
         await expectLater(find.byKey(key), matchesGoldenFile('bank.png'));
       scope.read(hideAmountsProvider.notifier).state = true;
       await wait();
-      expect(find.textContaining('14600.00'), findsNothing);
+      expect(find.textContaining('14,600'), findsNothing);
       features.value = const Flags(layout: true);
       await wait();
-      expect(find.byKey(const Key('bank-code-HKD')), findsNothing);
+      expect(hkd, findsNothing);
       features.value = const Flags(currency: true, layout: true);
       await wait();
-      expect(find.byKey(const Key('bank-code-HKD')), findsOneWidget);
-      expect((await t.runAsync(() => repo.getAllAccounts()))!.length, 5);
+      expect(hkd, findsOneWidget);
+      expect((await t.runAsync(() => repo.getAllAccounts()))!.length, 6);
       expect((await t.runAsync(() => db.select(db.transactions).get()))!.length,
           1);
       await t.tap(find.byTooltip(l.accountAddTooltip));
@@ -815,7 +930,7 @@ void main() {
       expect(updated.last.name, '改名测试');
       expect(updated.last.id, saved.last.id);
       expect(find.text('改名测试'), findsOneWidget);
-      expect((await repo.getAllAccounts()).length, 5);
+      expect((await repo.getAllAccounts()).length, 6);
       expect((await db.select(db.transactions).get()).length, 1);
     } finally {
       await t.pumpWidget(const SizedBox.shrink());
