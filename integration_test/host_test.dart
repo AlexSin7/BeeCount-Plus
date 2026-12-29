@@ -255,6 +255,20 @@ void main() {
       await repo.deleteTransaction(expense);
       await refresh();
       expect(find.textContaining('40,000.00'), findsWidgets);
+      final payment = await repo.addTransaction(
+          ledgerId: 1,
+          type: 'transfer',
+          accountId: 2,
+          toAccountId: beta.id,
+          amount: 4000,
+          happenedAt: DateTime(2026, 12, 24));
+      await refresh();
+      expect(await repo.getAccountBalance(beta.id), 2000);
+      expect(find.textContaining('42,000.00'), findsWidgets);
+      expect(find.textContaining('44,000.00'), findsNothing);
+      await repo.deleteTransaction(payment);
+      await refresh();
+      expect(find.textContaining('40,000.00'), findsWidgets);
       await repo.setAccountHidden(beta.id, true);
       await refresh();
       expect(find.textContaining('40,000.00'), findsWidgets);
