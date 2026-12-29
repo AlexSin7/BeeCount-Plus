@@ -4,6 +4,7 @@
 
 | 版本 | 公开提交 | 完整源码 | SHA-256 |
 |---|---|---|---|
+| v0.1.11 | [bfab6440d1](https://github.com/AlexSin7/BeeCount-Plus/tree/bfab6440d1942a234129fc7d80e0c188838c950b) | [ZIP](https://github.com/AlexSin7/BeeCount-Plus/releases/download/v0.1.11/source-bfab6440d1942a234129fc7d80e0c188838c950b.zip) | `3288d7e530ba60d7f687d8ced5cbfb444cc69bbc179a9bf97678b85cc7208f8b` |
 | v0.1.10 | [5a87baf9d7](https://github.com/AlexSin7/BeeCount-Plus/tree/5a87baf9d7041f1629104d2ddd5571b82d4a372e) | [ZIP](https://github.com/AlexSin7/BeeCount-Plus/releases/download/v0.1.10/source-5a87baf9d7041f1629104d2ddd5571b82d4a372e.zip) | `5595d480c69ba3a9a8f5adb5498a71a6472f8f9abc5ea9dbb8e2596e92214692` |
 | v0.1.9 | [7b70054377](https://github.com/AlexSin7/BeeCount-Plus/tree/7b70054377c6b2eca805e998d98115b4d81b5569) | [ZIP](https://github.com/AlexSin7/BeeCount-Plus/releases/download/v0.1.9/source-7b70054377c6b2eca805e998d98115b4d81b5569.zip) | `6dbd8fe29d4ccb202ecf47d3f7cbf75b8a84061e3c3a1e76efd3f8596fb933e7` |
 | v0.1.8 | [25cc712df8](https://github.com/AlexSin7/BeeCount-Plus/tree/25cc712df8328ffd0c340f71033868ba4526d55a) | [ZIP](https://github.com/AlexSin7/BeeCount-Plus/releases/download/v0.1.8/source-25cc712df8328ffd0c340f71033868ba4526d55a.zip) | `d984c563c674d9ecb9cf76f8e9805468e0f384839a63f3a97c4e5c5ccfdc623f` |

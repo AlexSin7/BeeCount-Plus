@@ -20,9 +20,9 @@
 
 本机和云电脑请先阅读[双端协作说明](docs/DUAL_DEV.md)。两端共用 `origin/main`，用独立功能分支交接。
 
-[源码与历史版本索引](docs/RELEASES.md) · [公开发行页](https://github.com/AlexSin7/BeeCount-Plus/releases/tag/v0.1.10)。仅公开源码，个人安装包单独保存。
+[源码与历史版本索引](docs/RELEASES.md) · [公开发行页](https://github.com/AlexSin7/BeeCount-Plus/releases/tag/v0.1.11)。仅公开源码，个人安装包单独保存。
 
-0.1.10 完整源码 ZIP 的 SHA-256 为 `5595d480c69ba3a9a8f5adb5498a71a6472f8f9abc5ea9dbb8e2596e92214692`。校验对象为 Release 中的 `source-5a87baf9d7041f1629104d2ddd5571b82d4a372e.zip`。
+0.1.11 完整源码 ZIP 的 SHA-256 为 `3288d7e530ba60d7f687d8ced5cbfb444cc69bbc179a9bf97678b85cc7208f8b`。校验对象为 Release 中的 `source-bfab6440d1942a234129fc7d80e0c188838c950b.zip`。
 
 ```bash
 git clone --recurse-submodules https://github.com/AlexSin7/BeeCount-Plus.git
