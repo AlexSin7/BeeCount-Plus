@@ -3,6 +3,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plugin_adaptive_layout/window_guard.dart';
 
 void main() {
+  testWidgets('嵌套账户详情只扣一次侧栏宽度', (t) async {
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    for (final width in [457.0, 951.0, 457.0]) {
+      t.view.physicalSize = Size(width, 678);
+      await t.pumpWidget(MaterialApp(
+          home: ProtectedViewport(
+              metrics: [
+            width,
+            678,
+            0,
+            80,
+            0,
+            width - 80,
+            12,
+            width,
+            161,
+            -2,
+            1,
+            width - 70,
+            190,
+            width - 14,
+            650
+          ],
+              child: const RouteGuard(
+                  child: Column(children: [
+                Expanded(child: SizedBox.expand(key: Key('outer'))),
+                Expanded(
+                    child:
+                        RouteGuard(child: SizedBox.expand(key: Key('inner'))))
+              ])))));
+      final outer = t.getRect(find.byKey(const Key('outer')));
+      final inner = t.getRect(find.byKey(const Key('inner')));
+      expect(outer.width, width - 80);
+      expect(inner.width, outer.width);
+      expect(inner.left, outer.left);
+    }
+  });
   test('不累加安全区，拒绝上一窗口数据，普通手机不增加边距', () {
     const media = MediaQueryData(
         size: Size(457, 678),

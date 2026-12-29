@@ -304,7 +304,7 @@ class TabShell extends StatelessWidget {
                             size: Size(width, data.size.height),
                             displayFeatures:
                                 rail == null ? data.displayFeatures : const []),
-                        child: _TabContent(child: body));
+                        child: _InsetApplied(child: body));
                   })),
               if (rail != null)
                 Positioned.fromRect(rect: rail, child: navigation(true)),
@@ -312,10 +312,10 @@ class TabShell extends StatelessWidget {
   }
 }
 
-class _TabContent extends InheritedWidget {
-  const _TabContent({required super.child});
+class _InsetApplied extends InheritedWidget {
+  const _InsetApplied({required super.child});
   @override
-  bool updateShouldNotify(_TabContent oldWidget) => false;
+  bool updateShouldNotify(_InsetApplied oldWidget) => false;
 }
 
 class RouteGuard extends StatelessWidget {
@@ -324,12 +324,13 @@ class RouteGuard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final space = context.dependOnInheritedWidgetOfExactType<_BarSpace>();
-    final inTab =
-        context.dependOnInheritedWidgetOfExactType<_TabContent>() != null;
+    final alreadyInset =
+        context.dependOnInheritedWidgetOfExactType<_InsetApplied>() != null;
     final media = MediaQuery.of(context);
-    final gutter = inTab ? 0.0 : space?.gutter ?? 0.0;
+    final gutter = alreadyInset ? 0.0 : space?.gutter ?? 0.0;
     // Full-screen routes use their own SafeArea, outside TabShell.
-    final top = !inTab && space?.rail != null ? space!.top : media.padding.top;
+    final top =
+        !alreadyInset && space?.rail != null ? space!.top : media.padding.top;
     return Padding(
         padding: EdgeInsets.only(
             left: space?.left == true ? gutter : 0,
@@ -338,11 +339,11 @@ class RouteGuard extends StatelessWidget {
             data: media.copyWith(
                 padding: media.padding.copyWith(top: top),
                 viewPadding: media.viewPadding.copyWith(
-                    top: !inTab && space?.rail != null
+                    top: !alreadyInset && space?.rail != null
                         ? top
                         : media.viewPadding.top),
                 size: Size(media.size.width - gutter, media.size.height),
                 displayFeatures: gutter > 0 ? const [] : media.displayFeatures),
-            child: child));
+            child: _InsetApplied(child: child)));
   }
 }
