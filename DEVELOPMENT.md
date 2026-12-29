@@ -4,7 +4,7 @@
 
 - `packages/plugin_core` 提供开关及只读账户、汇率类型。`plugin_multi_currency` 处理金额和元数据。`plugin_adaptive_layout` 处理约束与主从导航。`beecount_adapter` 组合宿主回调、UI、本机文件和试验性事务协调器。
 - `scripts/bootstrap.sh` 初始化锁定子模块和隔离副本并解析依赖。SDK 需 Flutter 3.27.3、Dart 3.6.1。项目内 `.tools/` 和 `.run/` 不提交。SDK 安装包校验值见测试报告。
-- `scripts/verify_integration.sh` 对比原版与候选静态诊断，编译错误或新增诊断失败。`scripts/run_tests.sh` 执行四包、宿主和上游全套测试，遇到错误停止。`scripts/host_tests.sh --dart-define=PLUS_CAPTURE=true` 启用像素比对，基准是 macOS arm64、英文、1024×850、Flutter 内置 Roboto。宿主日历和日期默认依赖运行日，跨日或平台渲染差异需要人工复核。不得为消除失败直接覆盖 Golden。
+- `scripts/verify_integration.sh` 对比原版与候选静态诊断，编译错误或新增诊断失败。`scripts/run_tests.sh` 执行五包、宿主和上游全套测试，遇到错误停止。`scripts/host_tests.sh --dart-define=PLUS_CAPTURE=true` 启用像素比对，基准是 macOS arm64、英文、1024×850、Flutter 内置 Roboto。宿主日历和日期默认依赖运行日，跨日或平台渲染差异需要人工复核。不得为消除失败直接覆盖 Golden。
 
 ## iOS
 

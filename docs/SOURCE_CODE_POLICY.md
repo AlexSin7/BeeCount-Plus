@@ -1,6 +1,6 @@
 # 方案 A · 源码公开范围
 
-采用单一扩展仓库，固定官方 Git 子模块。公开 `packages/` 全部四包、`patches/`、`scripts/`、`.github/`、`integration_test/`、依赖锁文件、说明与许可。每个版本另备 ZIP，其中 `upstream/BeeCount/` 展开为原版源码，`SOURCE_REVISION.txt` 记录两项提交，补丁单独存放。该包不含 Git 历史、已签名应用、依赖下载缓存或专用 SDK。
+采用单一扩展仓库，固定官方 Git 子模块。公开 `packages/` 全部五包、`patches/`、`scripts/`、`.github/`、`integration_test/`、依赖锁文件、说明与许可。每个版本另备 ZIP，其中 `upstream/BeeCount/` 展开为原版源码，`SOURCE_REVISION.txt` 记录两项提交，补丁单独存放。该包不含 Git 历史、已签名应用、依赖下载缓存或专用 SDK。
 
 ## 本地准备
 

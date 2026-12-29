@@ -21,3 +21,7 @@
 ## 许可
 
 LICENSE 第 1.0 版附商业付费、修改版源码公开、版权和标识保留及商标条件。未获发布授权，不推送。公开义务与私有使用的适用范围需向权利人确认。THIRD-PARTY-NOTICES.md 记录 51 项直接依赖检查，Flutter BSD-3-Clause，含 MIT 等，不能替代分发前逐项复核传递依赖。COMMERCIAL_LICENSE.md 另列商业许可。
+
+## 共享额度扩展
+
+`plugin_shared_credit` 独立计算和存储，由 `beecount_adapter` 管理交互，宿主补丁通过 Riverpod 订阅官方账户与统计。功能位 4，旧值 0 至 3 不变。详见 [ADR 019](docs/adr/019-shared-credit.md)。
