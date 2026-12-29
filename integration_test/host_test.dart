@@ -253,6 +253,126 @@ void main() {
       }
     });
   }
+  for (final scenario in ['expense', 'income', 'unlinked']) {
+    testWidgets('母账户跨币种选择并入账 $scenario', (t) async {
+      final kind = scenario == 'income' ? 'income' : 'expense';
+      features.value = const Flags(currency: true, layout: true);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final dir = (await t
+          .runAsync(() => Directory.systemTemp.createTemp('wallet-picker-')))!;
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => dir.path);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await dir.delete(recursive: true);
+      });
+      final store = GroupStore(File('${dir.path}/beecount-plus-v1.json'));
+      await t.runAsync(() => store.write([], [
+            Group('sample', 'Harbor Bank', '🏦', 'CNY', 'CNY', false,
+                {'CNY': 'test-CNY', 'HKD': 'test-HKD', 'USD': 'test-USD'})
+          ]));
+      final category =
+          await t.runAsync(() => repo.createCategory(name: 'Test', kind: kind));
+      Future<void> wait() async {
+        for (var i = 0; i < 12; i++) {
+          await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 15)));
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      try {
+        await t.pumpWidget(UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+                theme: beeTheme(brightness: Brightness.dark).copyWith(
+                    textTheme:
+                        ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')),
+                locale: const Locale('en'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Builder(
+                    builder: (c) => TextButton(
+                        onPressed: () => Navigator.push(
+                            c,
+                            MaterialPageRoute(
+                                builder: (_) => TransactionEditorPage(
+                                    initialKind: kind,
+                                    initialCategoryId: category,
+                                    initialCurrencyCode: 'CNY',
+                                    initialAmount: 100,
+                                    initialNote: 'lunch'))),
+                        child: const Text('open'))))));
+        await t.tap(find.text('open'));
+        await wait();
+        final picker = find.byKey(const Key('recording-account'));
+        await t.tap(picker);
+        await wait();
+        expect(find.text('Harbor Bank'), findsOneWidget);
+        expect(find.text('HSBC CNY'), findsNothing);
+        await t.tap(find.text('Harbor Bank'));
+        await wait();
+        for (final code in ['CNY', 'HKD', 'USD']) {
+          expect(find.text('HSBC $code'), findsOneWidget);
+        }
+        await t.tap(find.byKey(const Key('wallet-back')));
+        await wait();
+        expect(find.text('Harbor Bank'), findsOneWidget);
+        expect((await db.select(db.transactions).get()).length, 1);
+        await t.tap(find.text('Harbor Bank'));
+        await wait();
+        scope.read(hideAmountsProvider.notifier).state = true;
+        await wait();
+        expect(find.textContaining('5000.00'), findsNothing);
+        expect(find.textContaining('••••'), findsWidgets);
+        t.view.physicalSize = const Size(951, 669);
+        await wait();
+        final code = kind == 'expense' ? 'HKD' : 'CNY';
+        await t.tap(find.text('HSBC $code'));
+        await wait();
+        expect(find.textContaining('HSBC $code'), findsWidgets);
+        scope.read(hideAmountsProvider.notifier).state = false;
+        await wait();
+        final save = find.byKey(const Key('recording-save'));
+        await t.ensureVisible(save);
+        if (scenario == 'unlinked') {
+          await t.runAsync(() async => store.write(await store.read(), []));
+        }
+        await t.tap(save);
+        await wait();
+        final entries =
+            (await t.runAsync(() => db.select(db.transactions).get()))!;
+        if (scenario == 'unlinked') {
+          expect(entries.length, 1);
+          expect(await repo.getAccountBalance(3), 5000);
+          expect(find.byKey(const Key('recording-save')), findsOneWidget);
+          return;
+        }
+        expect(entries.length, 2);
+        final row = entries.singleWhere((e) => e.id != tx);
+        expect(row.accountId, kind == 'expense' ? 3 : 2);
+        expect(row.currencyCode, code);
+        expect(row.type, kind);
+        expect(row.amount, 100);
+        expect(row.nativeAmount, kind == 'expense' ? 92 : 100);
+        expect(row.note, 'lunch');
+        expect(await repo.getAccountBalance(1), 900);
+        expect(
+            await repo.getAccountBalance(2), kind == 'expense' ? 10000 : 10100);
+        expect(
+            await repo.getAccountBalance(3), kind == 'expense' ? 4900 : 5000);
+        expect(t.takeException(), isNull);
+      } finally {
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pump(const Duration(seconds: 5));
+      }
+    });
+  }
   for (final kind in ['expense', 'income']) {
     testWidgets('HKD 选择 CNY 银行卡 $kind', (t) async {
       features.value = const Flags(currency: true, layout: true);

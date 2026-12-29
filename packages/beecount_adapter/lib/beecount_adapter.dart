@@ -14,6 +14,7 @@ import 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_core/plugin_core.dart';
 part 'groups.dart';
+part 'wallet_picker.dart';
 part 'bank_setup.dart';
 part 'asset_hub.dart';
 part 'exchange.dart';
