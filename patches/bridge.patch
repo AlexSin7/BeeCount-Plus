@@ -265,12 +265,52 @@ index 965678f2..37f781f3 100644
                  Expanded(
                      child: c.error != null && !c.hasLoaded
                          ? Center(
+diff --git a/lib/pages/account/account_edit_page.dart b/lib/pages/account/account_edit_page.dart
+index bf7ca355..c46ef62b 100644
+--- a/lib/pages/account/account_edit_page.dart
++++ b/lib/pages/account/account_edit_page.dart
+@@ -1,3 +1,5 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
++import 'shared_credit_bridge.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+ import 'package:flutter/material.dart';
+@@ -58,6 +60,9 @@ class _AccountEditPageState extends ConsumerState<AccountEditPage>
+   Widget build(BuildContext context) {
+     final l = AppLocalizations.of(context);
+     final credit = _selectedType == 'credit_card';
++    final shared = creditEnabled(ref) && credit && plus.creditDigits.containsKey(_selectedCurrency)
++        ? ref.watch(creditProvider) : null;
++    final linked = shared == null ? null : _creditDraft.current(shared,widget.account?.syncId);
+     final bank = _selectedType == 'bank_card';
+     final editableBalance =
+         !isEditing || !isValuationOnlyType(widget.account!.type);
+@@ -192,7 +197,18 @@ class _AccountEditPageState extends ConsumerState<AccountEditPage>
+                                         fontSize: 15,
+                                         fontWeight: FontWeight.w600)),
+                                 const SizedBox(height: 12),
+-                                BeeField(
++                                if (shared != null) ...[
++                                  BeeSegmented<bool>(key:const Key('credit-mode'),items:[
++                                    BeeSegment(false,plus.tr(context,'独立额度','Individual','獨立額度')),
++                                    BeeSegment(true,plus.tr(context,'共享额度','Shared','共用額度'))],
++                                    value:linked!=null,onChanged:shared.groups==null?null:(v)=>_chooseCredit(v,shared)),
++                                  const SizedBox(height:10),
++                                  if(shared.groups==null)Text(plus.creditCheck(context)),
++                                  if(linked!=null)BeeMenuRow(key:const Key('credit-selected'),title:linked.name,
++                                    subtitle:'${plus.creditMoney(linked,linked.limitMinor,ref.watch(hideAmountsProvider))} · ${plus.creditSummary(context,plus.CreditTotals.calculate(linked,creditView(ref).cards),ref.watch(hideAmountsProvider))}',
++                                    onTap:()=>_chooseCredit(true,shared)),
++                                ],
++                                if(linked==null && (shared==null||shared.groups!=null)) BeeField(
+                                     key: const ValueKey('account-credit-limit'),
+                                     label: l.creditLimit,
+                                     hint: l.creditLimitHint,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..847d06e6 100644
+index 6228e119..0b5d34a6 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
 @@ -1,3 +1,7 @@
-+import '../shared/currency/currency_flag.dart';
++import 'shared_credit_bridge.dart';
 +import '../../data/repositories/local/local_repository.dart';
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
 +import '../transaction/transaction_editor_page.dart';
@@ -286,55 +326,13 @@ index 6228e119..847d06e6 100644
  import '../../utils/ui_scale_extensions.dart';
  import '../../utils/account_type_utils.dart';
  import '../../utils/credit_card_statement.dart';
-@@ -103,15 +107,142 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -103,15 +107,100 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
      super.dispose();
    }
  
-+  plus.BankFormStyle _bankStyle(BuildContext context) {
-+    final l = AppLocalizations.of(context);
-+    return (
-+      page: (title, content, save) => V4PageScaffold(body: Column(children: [
-+        BeePageHeader(title: title, leading: const BackButton()),
-+        Expanded(child: content),
-+        SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(17, 8, 17, 12),
-+          child: SizedBox(width: double.infinity, child: save)))
-+      ])),
-+      section: (children) => BeeSurface(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)),
-+      body: (children) => BeePageBody(eager: true, children: children),
-+      row: (title,subtitle,icon,tap,trailing,danger) => BeeMenuRow(title:title,subtitle:subtitle,leading:BeeLineIcon(icon),onTap:tap,trailing:trailing,danger:danger),
-+      icon: (code) => BeeLineIcon(code,size:18), divider: const BeeDivider(height:1),
-+      toggle: (label,value,change)=>BeeToggleRow(title:label,value:value,onChanged:change),
-+      action: (label,icon,tap)=>BeeIconButton(label:label,icon:BeeLineIcon(icon),onPressed:tap),
-+      sheet: (c,title,items)=>showBeeSheet<String>(c,title:title,child:Builder(builder:(sheet)=>SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-+        for(final item in items) BeeMenuRow(key:ValueKey(item.$1),title:item.$2,subtitle:item.$3.isEmpty?null:item.$3,leading:BeeLineIcon(item.$4),onTap:()=>Navigator.pop(sheet,item.$1))])))),
-+      warn: (context,title,message) => showBeeConfirm(context,title:title,message:message,confirmLabel:l.commonConfirm,cancelLabel:l.commonCancel),
-+      manage: (title,content,actions) => V4PageScaffold(body:Column(children:[BeePageHeader(title:title,leading:const BackButton(),actions:actions),Expanded(child:content)])),
-+      menu: (title, subtitle, tap) => BeeMenuRow(title: title, subtitle: subtitle,
-+          leading: const BeeLineIcon('Globe', size: 20), onTap: tap),
-+      bank: BeeMenuRow(title: getAccountTypeLabel(context, 'bank_card'), subtitle: l.accountGroupTradable,
-+          leading: AccountTypeIcon(type: 'bank_card', size: 24)),
-+      nameLabel: l.accountNameLabel, balanceLabel: l.accountInitialBalance,
-+      currency: (code) => displayCurrency(code, context),
-+      field: (key, label, controller, code, remove, error) => BeeField(key: key, label: label,
-+          hint: code == null ? l.accountNameHint : '0', controller: controller, error: error,
-+          prefixIcon: code == null ? null : Padding(padding: const EdgeInsets.all(12), child: Text(getCurrencySymbol(code))),
-+          suffixIcon: remove == null ? null : IconButton(tooltip: l.commonRemove, onPressed: remove, icon: const BeeLineIcon('X', size: 16)),
-+          keyboardType: code == null ? TextInputType.text : const TextInputType.numberWithOptions(decimal: true, signed: true)),
-+      save: (save) => BeeButton(key: const Key('bank-commit'), label: l.commonSave, onPressed: save),
-+      pick: (c, title, codes, current) => showBeeSheet<String>(c, title: title,
-+          child: SizedBox(height: MediaQuery.sizeOf(c).height * .6, child: Builder(builder: (sheet) => BeeCurrencyPicker(
-+            currencies: [for (final code in codes) BeeCurrencyChoice(code: code, name: getCurrencyName(code, c),
-+              symbol: getCurrencySymbol(code), icon: currencyFlag(c, code, width: 24, height: 16, radius: 4))],
-+            selected: current, searchLabel: l.ledgersSearchCurrency, emptyLabel: l.commonEmpty,
-+            onSelected: (v) => Navigator.pop(sheet, v))))),
-+      confirm: (c, title, message) => showBeeConfirm(c, title: title, message: message,
-+          confirmLabel: l.commonSave, cancelLabel: l.commonCancel),
-+    );
-+  }
-+
 +  @override
 +  Future<void> _chooseAdd() async {
-+    final mode = !plus.features.value.currency ? 'single' : await _bankStyle(context).sheet(context, AppLocalizations.of(context).accountAddTooltip,[
++    final mode = !plus.features.value.currency ? 'single' : await accountStyle(context).sheet(context, AppLocalizations.of(context).accountAddTooltip,[
 +      ('single',plus.tr(context,'单币种账户','Single-currency account','單幣別帳戶'),'','Wallet'),
 +      ('bank',plus.tr(context,'新建多币种银行卡','New multi-currency bank','新增多幣別銀行卡'),'','CreditCard'),
 +      ('link',plus.tr(context,'关联已有账户','Link existing accounts','關聯現有帳戶'),'','Layers')]);
@@ -357,7 +355,7 @@ index 6228e119..847d06e6 100644
 +        ids.update(a.syncId ?? '', (n) => n + 1, ifAbsent: () => 1);
 +      }
 +      final repo = ref.watch(repositoryProvider);
-+      return plus.GroupsPage(style: _bankStyle,
++      return plus.GroupsPage(style: accountStyle,
 +        snapshot: () async => [for (final a in await repo.getAllAccounts())
 +          (id: a.syncId ?? '', code: a.currency, label: a.name, balance: null)],
 +        batch: repo is! LocalRepository || !enabled || ledger == null || ledger.isShared || ledger.memberCount != 1 || ledger.type != 'personal' ? null : (rows) async {
@@ -429,7 +427,7 @@ index 6228e119..847d06e6 100644
              DecoratedBox(
                  decoration: BoxDecoration(
                      shape: BoxShape.circle,
-@@ -122,14 +253,31 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
+@@ -122,14 +211,31 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
                  child: BeeIconButton(
                      label: l.accountAddTooltip,
                      icon: const BeeLineIcon('Plus'),
@@ -487,6 +485,86 @@ index 40a97e8c..80ae5069 100644
        }
      }
    }
+diff --git a/lib/pages/account/edit/bindings/account_edit_actions.dart b/lib/pages/account/edit/bindings/account_edit_actions.dart
+index d4ee237e..655c8861 100644
+--- a/lib/pages/account/edit/bindings/account_edit_actions.dart
++++ b/lib/pages/account/edit/bindings/account_edit_actions.dart
+@@ -1,6 +1,27 @@
+ part of '../../account_edit_page.dart';
+
+ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
++  final _creditDraft=plus.CreditDraft();
++  Future<void> _chooseCredit(bool enabled,plus.CreditController ctl)async{
++    final ui=accountStyle(context);
++    final before=ctl.groups!;
++    final existing=_creditDraft.current(ctl,widget.account?.syncId);
++    plus.CreditGroup? chosen;
++    if(enabled){
++      final create=plus.tr(context,'新建共享额度组','New credit group','新增共用額度組');
++      final result=await ui.sheet(context,plus.creditTitle(context),[
++        ('new',create,'','Plus'),
++        for(final g in before) if(g.currency==_selectedCurrency)
++          (g.id,g.name,'${plus.creditMoney(g,g.limitMinor,ref.read(hideAmountsProvider))} · ${g.accountSyncIds.length} ${plus.tr(context,"张卡","cards","張卡")}','CreditCard')]);
++      if(result==null||!mounted)return;
++      chosen=result=='new'?await Navigator.push<plus.CreditGroup>(context,MaterialPageRoute(builder:(_)=>plus.CreditEditor(style:accountStyle,cards:const [],groups:before,fixed:_selectedCurrency,hidden:false))):ctl.find(result);
++      if(chosen==null||!mounted)return;
++    }
++    if(existing!=null&&existing.id!=chosen?.id&&!await ui.warn(context,plus.creditTitle(context),plus.creditRemove(context)))return;
++    if(!mounted)return;
++    if(!identical(before,ctl.groups)){plus.failure(context);return;}
++    setState(()=>_creditDraft.choose(ctl,chosen));
++  }
+   final _formKey = GlobalKey<FormState>();
+   late final TextEditingController _nameController;
+   late final TextEditingController _initialBalanceController;
+@@ -304,6 +325,11 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+
+     try {
+       final repo = ref.read(repositoryProvider);
++      final shared = plus.features.value.sharedCredit && (_selectedType=='credit_card'||widget.account?.type=='credit_card') ? ref.read(creditProvider) : null;
++      if(shared!=null&&!_creditDraft.valid(shared,widget.account?.syncId,_selectedCurrency,_selectedType=='credit_card')){
++        showBeeToast(context,plus.creditCheck(context),tone:BeeTone.warning);return;
++      }
++      int? savedId=widget.account?.id;
+       final name = _nameController.text.trim();
+       final accounts = await repo.getAllAccounts();
+       if (!mounted) return;
+@@ -333,7 +359,7 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+       // 信用卡字段
+       final isCreditCard = _selectedType == 'credit_card';
+       final creditLimitText = _creditLimitController.text.trim();
+-      final creditLimit = isCreditCard && creditLimitText.isNotEmpty
++      final creditLimit = shared!=null && _creditDraft.current(shared,widget.account?.syncId)!=null ? widget.account?.creditLimit : isCreditCard && creditLimitText.isNotEmpty
+           ? double.parse(creditLimitText)
+           : null;
+
+@@ -487,6 +513,7 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+           note: noteText.isNotEmpty ? noteText : null,
+         );
+
++        savedId=id;
+         // 保存还款提醒与账单日归属设置；若并发后台同步已在落盘前冻结/推送
+         // create change，补记一次 account update change 保证最新归属偏好上传。
+         if (isCreditCard) {
+@@ -512,6 +539,18 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+         }
+       }
+
++      if(shared!=null&&_creditDraft.changed&&savedId!=null){
++        try{
++          final card=await repo.getAccount(savedId);
++          if(card==null||card.syncId==null||card.id<=0||card.currency!=_selectedCurrency||
++              (widget.account!=null&&card.syncId!=widget.account!.syncId)||
++              (_creditDraft.selected!=null&&card.type!='credit_card')||
++              (await repo.getAllAccounts()).where((a)=>a.syncId==card.syncId).length!=1){throw StateError('identity');}
++          await _creditDraft.commit(shared,card.syncId!,card.currency);
++        } catch(_){
++          if(mounted)await _accountInfo(plus.creditSavedWarning(context));
++        }
++      }
+       // 触发账本同步(后台异步,不阻塞页面关闭)
+       if (mounted) {
+         PostProcessor.sync(ref, ledgerId: widget.ledgerId);
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
 index 927a9bc2..e533b2ab 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
@@ -591,14 +669,17 @@ index 927a9bc2..e533b2ab 100644
        MaterialPageRoute(
          builder: (context) => AccountDetailPage(
 diff --git a/lib/pages/account/overview/bindings/assets_card_actions.dart b/lib/pages/account/overview/bindings/assets_card_actions.dart
-index 61c6c57f..6175e1ce 100644
+index 61c6c57f..56393f4a 100644
 --- a/lib/pages/account/overview/bindings/assets_card_actions.dart
 +++ b/lib/pages/account/overview/bindings/assets_card_actions.dart
-@@ -48,7 +48,7 @@ extension _AssetsCardActions on _AccountsOverviewBindings {
+@@ -48,7 +48,10 @@ extension _AssetsCardActions on _AccountsOverviewBindings {
              child: Builder(
                  builder: (sheet) =>
                      Column(mainAxisSize: MainAxisSize.min, children: [
 -                      BeeMenuRow(
++                      if (plus.features.value.sharedCredit) BeeMenuRow(
++                        key: const Key('shared-credit-manager'), title:plus.creditTitle(context),
++                        leading:const BeeLineIcon('CreditCard'),onTap:()=>next(sheet,()=>openCredit(context))),
 +                      if (!plus.features.value.currency) BeeMenuRow(
                            title: l.accountAddTooltip,
                            leading: const BeeLineIcon('Plus'),
@@ -659,6 +740,190 @@ index d7b43a01..67f82680 100644
    }
  
    Widget _buildValuationStats(
+diff --git a/lib/pages/account/shared_credit_bridge.dart b/lib/pages/account/shared_credit_bridge.dart
+new file mode 100644
+index 00000000..3be50f3c
+--- /dev/null
++++ b/lib/pages/account/shared_credit_bridge.dart
+@@ -0,0 +1,178 @@
++import 'dart:async';
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
++import 'package:beecount_ui/beecount_ui.dart';
++import 'package:beecount_business_ui/beecount_business_ui.dart';
++import 'package:flutter/material.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import '../../providers.dart';
++import '../../l10n/app_localizations.dart';
++import '../../utils/account_type_utils.dart';
++import '../../utils/currencies.dart';
++import '../shared/currency/currency_flag.dart';
++import '../shared/scaffold/widgets/page_scaffold.dart';
++
++final creditProvider = ChangeNotifierProvider((ref) => plus.CreditController());
++final creditEnabledProvider = StreamProvider<bool>((ref) {
++  final stream = StreamController<bool>();
++  void emit() => stream.add(plus.features.value.sharedCredit);
++  plus.features.addListener(emit);
++  ref.onDispose(() {
++    plus.features.removeListener(emit);
++    stream.close();
++  });
++  return stream.stream;
++});
++bool creditEnabled(WidgetRef ref) {
++  ref.watch(creditEnabledProvider);
++  return plus.features.value.sharedCredit;
++}
++
++plus.CreditView creditView(WidgetRef ref) {
++  final accounts = ref.watch(allAccountsStreamProvider).asData?.value;
++  final stats = ref.watch(allAccountStatsProvider);
++  final values = stats.isLoading || stats.hasError ? null : stats.asData?.value;
++  return (
++    hidden: ref.watch(hideAmountsProvider),
++    cards: [
++      if (accounts != null)
++        for (final a in accounts)
++          if (a.id > 0 &&
++              a.syncId != null &&
++              a.syncId!.isNotEmpty &&
++              a.type == 'credit_card')
++            (
++              id: a.syncId!,
++              name: a.name,
++              currency: a.currency,
++              balance: plus.creditMinor(a.currency, values?[a.id]?.balance),
++              hidden: a.hidden
++            )
++    ]
++  );
++}
++
++void openCredit(BuildContext context, [String? id]) => Navigator.push(
++    context,
++    MaterialPageRoute<void>(
++        builder: (_) => Consumer(
++            builder: (c, ref, _) => plus.CreditManager(
++                controller: ref.watch(creditProvider),
++                view: creditView(ref),
++                style: accountStyle,
++                initial: id))));
++plus.BankFormStyle accountStyle(BuildContext context) {
++  final l = AppLocalizations.of(context);
++  return (
++    page: (title, content, save) => V4PageScaffold(
++            body: Column(children: [
++          BeePageHeader(title: title, leading: const BackButton()),
++          Expanded(child: content),
++          SafeArea(
++              top: false,
++              child: Padding(
++                  padding: const EdgeInsets.fromLTRB(17, 8, 17, 12),
++                  child: SizedBox(width: double.infinity, child: save)))
++        ])),
++    section: (children) => BeeSurface(
++        child: Column(
++            crossAxisAlignment: CrossAxisAlignment.stretch,
++            children: children)),
++    body: (children) => BeePageBody(eager: true, children: children),
++    row: (title, subtitle, icon, tap, trailing, danger) => BeeMenuRow(
++        title: title,
++        subtitle: subtitle,
++        leading: BeeLineIcon(icon),
++        onTap: tap,
++        trailing: trailing,
++        danger: danger),
++    icon: (code) => BeeLineIcon(code, size: 18),
++    divider: const BeeDivider(height: 1),
++    toggle: (label, value, change) =>
++        BeeToggleRow(title: label, value: value, onChanged: change),
++    action: (label, icon, tap) =>
++        BeeIconButton(label: label, icon: BeeLineIcon(icon), onPressed: tap),
++    sheet: (c, title, items) => showBeeSheet<String>(c,
++        title: title,
++        child: Builder(
++            builder: (sheet) => SingleChildScrollView(
++                    child: Column(mainAxisSize: MainAxisSize.min, children: [
++                  for (final item in items)
++                    BeeMenuRow(
++                        key: ValueKey(item.$1),
++                        title: item.$2,
++                        subtitle: item.$3.isEmpty ? null : item.$3,
++                        leading: BeeLineIcon(item.$4),
++                        onTap: () => Navigator.pop(sheet, item.$1))
++                ])))),
++    warn: (context, title, message) => showBeeConfirm(context,
++        title: title,
++        message: message,
++        confirmLabel: l.commonConfirm,
++        cancelLabel: l.commonCancel),
++    manage: (title, content, actions) => V4PageScaffold(
++            body: Column(children: [
++          BeePageHeader(
++              title: title, leading: const BackButton(), actions: actions),
++          Expanded(child: content)
++        ])),
++    menu: (title, subtitle, tap) => BeeMenuRow(
++        title: title,
++        subtitle: subtitle,
++        leading: const BeeLineIcon('Globe', size: 20),
++        onTap: tap),
++    bank: BeeMenuRow(
++        title: getAccountTypeLabel(context, 'bank_card'),
++        subtitle: l.accountGroupTradable,
++        leading: AccountTypeIcon(type: 'bank_card', size: 24)),
++    nameLabel: l.accountNameLabel,
++    balanceLabel: l.accountInitialBalance,
++    currency: (code) => displayCurrency(code, context),
++    field: (key, label, controller, code, remove, error) => BeeField(
++        key: key,
++        label: label,
++        hint: code == null ? l.accountNameHint : '0',
++        controller: controller,
++        error: error,
++        prefixIcon: code == null
++            ? null
++            : Padding(
++                padding: const EdgeInsets.all(12),
++                child: Text(getCurrencySymbol(code))),
++        suffixIcon: remove == null
++            ? null
++            : IconButton(
++                tooltip: l.commonRemove,
++                onPressed: remove,
++                icon: const BeeLineIcon('X', size: 16)),
++        keyboardType: code == null
++            ? TextInputType.text
++            : const TextInputType.numberWithOptions(
++                decimal: true, signed: true)),
++    save: (save) => BeeButton(
++        key: const Key('bank-commit'), label: l.commonSave, onPressed: save),
++    pick: (c, title, codes, current) => showBeeSheet<String>(c,
++        title: title,
++        child: SizedBox(
++            height: MediaQuery.sizeOf(c).height * .6,
++            child: Builder(
++                builder: (sheet) => BeeCurrencyPicker(
++                        currencies: [
++                          for (final code in codes)
++                            BeeCurrencyChoice(
++                                code: code,
++                                name: getCurrencyName(code, c),
++                                symbol: getCurrencySymbol(code),
++                                icon: currencyFlag(c, code,
++                                    width: 24, height: 16, radius: 4))
++                        ],
++                        selected: current,
++                        searchLabel: l.ledgersSearchCurrency,
++                        emptyLabel: l.commonEmpty,
++                        onSelected: (v) => Navigator.pop(sheet, v))))),
++    confirm: (c, title, message) => showBeeConfirm(c,
++        title: title,
++        message: message,
++        confirmLabel: l.commonSave,
++        cancelLabel: l.commonCancel),
++  );
++}
 diff --git a/lib/pages/calendar/calendar_page.dart b/lib/pages/calendar/calendar_page.dart
 index a677bfc2..fc00d633 100644
 --- a/lib/pages/calendar/calendar_page.dart

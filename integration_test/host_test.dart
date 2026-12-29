@@ -1,3 +1,4 @@
+import 'package:beecount/pages/account/account_edit_page.dart';
 import 'package:beecount_business_ui/beecount_business_ui.dart'
     show BeeCompactAccountRow, BeeAssetTypeGroup;
 import 'package:beecount/pages/category/category_manage_page.dart';
@@ -94,8 +95,8 @@ void main() {
     await db.close();
     features.value = const Flags();
   });
-  for (var bits = 0; bits < 4; bits++) {
-    test('原生余额与四种组合 $bits', () async {
+  for (var bits = 0; bits < 8; bits++) {
+    test('原生余额与八种组合 $bits', () async {
       features.value = Flags.decode(bits);
       final accounts = await repo.getAllAccounts();
       expect(accounts.length, 3);
@@ -110,6 +111,180 @@ void main() {
       expect((await db.select(db.transactions).get()).single.nativeAmount, 720);
     });
   }
+  testWidgets('共享授信新建卡、关联、额度管理和解绑保留原卡', (t) async {
+    features.value = const Flags(sharedCredit: true, layout: true);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final dir = (await t
+        .runAsync(() => Directory.systemTemp.createTemp('credit-ui-')))!;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => dir.path);
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(channel, null);
+      await dir.delete(recursive: true);
+    });
+    Future<void> wait() async {
+      for (int i = 0; i < 12; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 12)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await wait();
+      await t.tap(f);
+      await wait();
+    }
+
+    Finder key(String id) => find.byKey(ValueKey(id));
+    final id = await repo.createAccount(
+        ledgerId: 1,
+        name: 'Alpha',
+        type: 'credit_card',
+        currency: 'CNY',
+        initialBalance: -8000,
+        creditLimit: 23000,
+        syncId: 'test-alpha');
+    final alpha = (await repo.getAccount(id))!;
+    final store = CreditStore(File('${dir.path}/plus-credit-v1.json'));
+    Future<List<CreditGroup>> read() async => (await t.runAsync(store.read))!;
+    try {
+      await t.pumpWidget(UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+              theme: beeTheme(brightness: Brightness.light),
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                  builder: (context) => Scaffold(
+                          body: Column(children: [
+                        for (final item in [
+                          'create',
+                          'edit',
+                          'assets',
+                          'detail'
+                        ])
+                          TextButton(
+                              onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => switch (item) {
+                                            'assets' =>
+                                              const AccountsPage(asTab: true),
+                                            'detail' =>
+                                              AccountDetailPage(account: alpha),
+                                            'edit' => AccountEditPage(
+                                                ledgerId: 1, account: alpha),
+                                            _ =>
+                                              const AccountEditPage(ledgerId: 1)
+                                          })),
+                              child: Text(item))
+                      ]))))));
+      await wait();
+      await tap(find.text('create'));
+      final l = AppLocalizations.of(t.element(find.byType(AccountEditPage)));
+      await tap(find.text(l.accountTypeCreditCard));
+      await t.enterText(key('account-name'), 'Beta');
+      await t.enterText(key('account-balance-amount'), '2000');
+      await tap(find.text('Shared'));
+      await tap(find.byKey(const ValueKey('new')));
+      await t.enterText(key('credit-name'), 'Harbor');
+      await t.enterText(key('credit-limit'), '50000');
+      await tap(key('bank-commit'));
+      expect(key('credit-selected'), findsOneWidget);
+      for (final pair in {
+        'account-billing-day': '5',
+        'account-payment-due-day': '25'
+      }.entries) {
+        await tap(key(pair.key));
+        await tap(find.descendant(
+            of: find.byType(BeeSheet), matching: find.text(pair.value)));
+      }
+      await tap(find.text(l.commonSave));
+      for (var i = 0;
+          i < 15 && find.byType(AccountEditPage).evaluate().isNotEmpty;
+          i++) {
+        await wait();
+      }
+      final beta =
+          (await repo.getAllAccounts()).singleWhere((a) => a.name == 'Beta');
+      expect((await read()).single.accountSyncIds, [beta.syncId]);
+      expect(beta.billingDay, 5);
+      expect(beta.paymentDueDay, 25);
+      await wait();
+      await tap(find.text('edit'));
+      await tap(find.text('Shared'));
+      await tap(find.text('Harbor'));
+      await tap(find.text(l.commonSave));
+      for (var i = 0;
+          i < 15 && find.byType(AccountEditPage).evaluate().isNotEmpty;
+          i++) {
+        await wait();
+      }
+      expect((await read()).single.accountSyncIds,
+          containsAll([alpha.syncId, beta.syncId]));
+      expect((await repo.getAccount(id))!.creditLimit, 23000);
+      await tap(find.text('assets'));
+      await tap(find.byTooltip(l.commonSettings));
+      await tap(key('shared-credit-manager'));
+      expect(find.byType(CreditManager), findsOneWidget);
+      await tap(find.textContaining('Harbor').first);
+      expect(find.textContaining('40,000.00'), findsWidgets);
+      await tap(find.text('Edit limit and cards'));
+      await t.enterText(key('credit-name'), 'Harbor updated');
+      for (final width in [
+        320,
+        375,
+        390,
+        430,
+        500,
+        600,
+        700,
+        768,
+        820,
+        840,
+        1024,
+        1366,
+        390
+      ]) {
+        t.view.physicalSize = Size(width.toDouble(), width >= 700 ? 669 : 844);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 200));
+        expect(find.text('Harbor updated'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }
+      await tap(find.text('Beta'));
+      await tap(key('bank-commit'));
+      await tap(find.descendant(
+          of: find.byType(BeeDialog), matching: find.text(l.commonConfirm)));
+      for (var i = 0;
+          i < 10 && (await read()).single.accountSyncIds.length != 1;
+          i++) {
+        await wait();
+      }
+      expect((await read()).single.accountSyncIds, [alpha.syncId]);
+      expect(await repo.getAccountBalance(id), -8000);
+      await tap(find.text('Dissolve group'));
+      await tap(find.descendant(
+          of: find.byType(BeeDialog), matching: find.text(l.commonConfirm)));
+      for (var i = 0; i < 10 && (await read()).isNotEmpty; i++) {
+        await wait();
+      }
+      expect(await read(), isEmpty);
+      expect((await repo.getAllAccounts()).length, 5);
+      expect((await db.select(db.transactions).get()).length, 1);
+    } finally {
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 5));
+    }
+  });
   final group = Group('test', 'HSBC', '🏦', 'USD', 'CNY', false,
       {'USD': 'test-USD', 'CNY': 'test-CNY', 'HKD': 'test-HKD'});
   test('C D H 真库事务中断、重复提交、手续费和历史快照', () async {

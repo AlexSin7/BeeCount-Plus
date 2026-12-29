@@ -1,3 +1,5 @@
+import 'package:plugin_shared_credit/plugin_shared_credit.dart';
+export 'package:plugin_shared_credit/plugin_shared_credit.dart';
 export 'privacy.dart';
 import 'package:plugin_adaptive_layout/window_guard.dart';
 export 'package:plugin_adaptive_layout/window_guard.dart';
@@ -14,6 +16,7 @@ import 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_adaptive_layout/plugin_adaptive_layout.dart';
 export 'package:plugin_core/plugin_core.dart';
 part 'groups.dart';
+part 'shared_credit.dart';
 part 'wallet_picker.dart';
 part 'bank_setup.dart';
 part 'asset_hub.dart';
