@@ -253,6 +253,74 @@ void main() {
       }
     });
   }
+  testWidgets('多币种账户先选母账户再选币种子账户', (t) async {
+    features.value = const Flags(currency: true, layout: true);
+    final dir = (await t
+        .runAsync(() => Directory.systemTemp.createTemp('plus-picker-')))!;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => dir.path);
+    final cny = await repo.createAccount(
+        ledgerId: 1,
+        name: '人民币储蓄',
+        type: 'bank_card',
+        currency: 'CNY',
+        initialBalance: 1000,
+        syncId: 'bank-cny');
+    final hkd = await repo.createAccount(
+        ledgerId: 1,
+        name: '港元储蓄',
+        type: 'bank_card',
+        currency: 'HKD',
+        initialBalance: 5000,
+        syncId: 'bank-hkd');
+    final store = GroupStore(File('${dir.path}/beecount-plus-v1.json'));
+    await store.write([], [
+      Group('hsbc', '汇丰银行7913', '🏦', 'CNY', 'CNY', false,
+          {'CNY': 'bank-cny', 'HKD': 'bank-hkd'})
+    ]);
+    await t.pumpWidget(UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+            theme: beeTheme(brightness: Brightness.dark),
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const TransactionEditorPage(
+                initialKind: 'expense',
+                initialCurrencyCode: 'CNY',
+                initialAmount: 100))));
+    for (var i = 0; i < 15; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    Future<void> wait() async {
+      for (var i = 0; i < 15; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.byKey(const Key('recording-account')));
+    await wait();
+    expect(find.text('汇丰银行7913'), findsOneWidget);
+    expect(find.text('人民币储蓄'), findsNothing);
+    await t.tap(find.text('汇丰银行7913'));
+    await wait();
+    expect(find.text('人民币储蓄'), findsOneWidget);
+    expect(find.text('港元储蓄'), findsNothing);
+    await t.tap(find.text('人民币储蓄'));
+    await wait();
+    expect(find.byKey(const Key('recording-account')), findsOneWidget);
+    expect(find.text('人民币储蓄'), findsOneWidget);
+    expect(await repo.getAccountCurrencyByAnyId(cny), 'CNY');
+    expect(await repo.getAccountCurrencyByAnyId(hkd), 'HKD');
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 1));
+  });
   for (final kind in ['expense', 'income']) {
     testWidgets('HKD 选择 CNY 银行卡 $kind', (t) async {
       features.value = const Flags(currency: true, layout: true);

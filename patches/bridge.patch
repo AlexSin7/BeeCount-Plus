@@ -8,7 +8,7 @@ index 3adc7979..b849696c 100644
  import 'dart:convert';
  import 'package:beecount_business_ui/beecount_business_ui.dart';
 @@ -43,6 +44,7 @@ class BeeApp extends ConsumerStatefulWidget {
- 
+
  class _BeeAppState extends ConsumerState<BeeApp>
      with WidgetsBindingObserver, SingleTickerProviderStateMixin {
 +  final _resumeGate = plus.ResumeGate();
@@ -16,7 +16,7 @@ index 3adc7979..b849696c 100644
      HomePage(),
      AnalyticsPage(),
 @@ -594,6 +596,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
- 
+
    @override
    void dispose() {
 +    _resumeGate.obscure();
@@ -26,17 +26,17 @@ index 3adc7979..b849696c 100644
 @@ -657,7 +660,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
          _centerButtonKey.currentContext?.findRenderObject() as RenderBox?;
      if (renderBox == null) return;
- 
+
 -    final position = renderBox.localToGlobal(Offset.zero);
 +    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
 +    final position = overlay.globalToLocal(renderBox.localToGlobal(Offset.zero));
      final size = renderBox.size;
- 
+
      _overlayEntry = OverlayEntry(
 @@ -695,7 +699,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
          _centerButtonKey.currentContext?.findRenderObject() as RenderBox?;
      if (renderBox == null) return;
- 
+
 -    final buttonPosition = renderBox.localToGlobal(Offset.zero);
 +    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
 +    final buttonPosition = overlay.globalToLocal(renderBox.localToGlobal(Offset.zero));
@@ -82,7 +82,7 @@ index 3adc7979..b849696c 100644
        final sync = ref.read(syncServiceProvider);
 @@ -782,10 +788,13 @@ class _BeeAppState extends ConsumerState<BeeApp>
    }
- 
+
    Future<void> _checkAppLockOnResume() async {
 -    final shouldLock = await AppLockService.shouldLockOnResume();
 -    if (shouldLock && mounted) {
@@ -96,7 +96,7 @@ index 3adc7979..b849696c 100644
 +      ref.read(showPrivacyScreenProvider.notifier).state = false;
 +    });
    }
- 
+
    Future<void> _updateWidget() => updateAppWidget(ref);
 @@ -815,8 +824,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
            SystemNavigator.pop();
@@ -142,13 +142,13 @@ index c3a6181b..8714e470 100644
  import 'dart:async';
  import 'dart:io';
 -import 'dart:ui';
- 
+
  import 'package:path/path.dart' as p;
  import 'package:path_provider/path_provider.dart';
 @@ -158,6 +158,7 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
    // 执行,失败不致命。
    unawaited(_runOrphanFileGcOnce(container));
- 
+
 +  await plus.initializePlus();
    runApp(ProviderScope(
      parent: container,
@@ -156,7 +156,7 @@ index c3a6181b..8714e470 100644
 @@ -430,13 +431,7 @@ class MainApp extends ConsumerWidget {
        return const AppStartupGate(child: SizedBox.shrink());
      }
- 
+
 -    // 检查是否需要显示锁屏
 -    final isLocked = ref.watch(isAppLockedProvider);
 -    if (isLocked) {
@@ -166,7 +166,7 @@ index c3a6181b..8714e470 100644
 -    return const HomeStartupGate(child: BeeApp());
 +    return const _ProtectedHome();
    }
- 
+
    @override
 @@ -547,27 +542,12 @@ class MainApp extends ConsumerWidget {
          locale: selectedLanguage,
@@ -289,7 +289,7 @@ index 6228e119..847d06e6 100644
 @@ -103,15 +107,142 @@ class _AccountsPageState extends ConsumerState<AccountsPage>
      super.dispose();
    }
- 
+
 +  plus.BankFormStyle _bankStyle(BuildContext context) {
 +    final l = AppLocalizations.of(context);
 +    return (
@@ -493,7 +493,7 @@ index 927a9bc2..e533b2ab 100644
 +++ b/lib/pages/account/overview/bindings/account_overview.dart
 @@ -1,6 +1,8 @@
  part of '../../accounts_page.dart';
- 
+
  mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
 +  Future<void> _chooseAdd();
 +  void _groups([String? action]);
@@ -507,7 +507,7 @@ index 927a9bc2..e533b2ab 100644
 -        final groups = _reorderingGroups ?? _groupAccounts(accounts);
 +        final book = plus.AssetBook.of(context);
 +        final groups = book.covered.isEmpty ? (_reorderingGroups ?? _groupAccounts(accounts)) : _groupAccounts(accounts.where((a) => !book.covered.contains(a.syncId)).toList());
- 
+
          final topPadding = 8.0.scaled(context, ref);
 -        final bottomPadding = widget.asTab
 +        final bottomPadding = widget.asTab && !plus.features.value.layout
@@ -540,7 +540,7 @@ index 927a9bc2..e533b2ab 100644
 +                      BeeStatus(label: l.commonError, tone: BeeTone.error))))
      ]);
    }
- 
+
 @@ -643,20 +646,26 @@ mixin _AccountsOverviewBindings on ConsumerState<AccountsPage> {
    }) {
      // 检查此分类下是否有在用(非隐藏)账户 —— 账户隐藏 #240:隐藏账户移入
@@ -657,7 +657,7 @@ index d7b43a01..67f82680 100644
 -        includedLabel: l.v4AssetsHiddenIncluded);
 +        includedLabel: l.v4AssetsHiddenIncluded));
    }
- 
+
    Widget _buildValuationStats(
 diff --git a/lib/pages/calendar/calendar_page.dart b/lib/pages/calendar/calendar_page.dart
 index a677bfc2..fc00d633 100644
@@ -857,7 +857,7 @@ index e9dee5a9..c6edb437 100644
 --- a/lib/pages/shared/navigation/ledger_tab_bar.dart
 +++ b/lib/pages/shared/navigation/ledger_tab_bar.dart
 @@ -15,6 +15,7 @@ import '../widgets/feature_dot.dart';
- 
+
  /// The ledger’s floating navigation bar, also used for a read-only skin trial.
  class LedgerTabBar extends ConsumerWidget {
 +  final bool vertical;
@@ -865,7 +865,7 @@ index e9dee5a9..c6edb437 100644
    final Color primaryColor;
    final bool isDark;
 @@ -31,6 +32,7 @@ class LedgerTabBar extends ConsumerWidget {
- 
+
    const LedgerTabBar({
      super.key,
 +    this.vertical = false,
@@ -874,7 +874,7 @@ index e9dee5a9..c6edb437 100644
      required this.isDark,
 @@ -64,9 +66,9 @@ class LedgerTabBar extends ConsumerWidget {
      const barHeight = 56.0;
- 
+
      return SizedBox(
 -      height: barHeight + bottomPadding + 12, // 12dp 浮动间距
 +      height: vertical ? null : barHeight + bottomPadding + 12, // 12dp 浮动间距
@@ -919,11 +919,11 @@ index e9dee5a9..c6edb437 100644
                  ),
 @@ -122,9 +125,9 @@ class LedgerTabBar extends ConsumerWidget {
    }
- 
+
    EdgeInsets get _tabPadding => EdgeInsets.symmetric(
 -      horizontal: l10n.localeName == 'ru' ? 4 : 18, vertical: 6);
 +      horizontal: vertical ? 3 : l10n.localeName == 'ru' ? 4 : 18, vertical: vertical ? 3 : 6);
- 
+
 -  Widget _buildTabItem(int index, IconData icon, IconData activeIcon,
 +  Widget _buildTabItem(BuildContext context, int index, IconData icon, IconData activeIcon,
        String label, Color inactiveColor,
@@ -941,7 +941,7 @@ index e9dee5a9..c6edb437 100644
 @@ -180,7 +183,7 @@ class LedgerTabBar extends ConsumerWidget {
      );
    }
- 
+
 -  Widget _buildCenterTabItem(Color inactiveColor) {
 +  Widget _buildCenterTabItem(BuildContext context, Color inactiveColor) {
      return Expanded(
@@ -959,7 +959,7 @@ index e9dee5a9..c6edb437 100644
 @@ -215,7 +218,7 @@ class LedgerTabBar extends ConsumerWidget {
      );
    }
- 
+
 -  Widget _buildAvatarTabItem(
 +  Widget _buildAvatarTabItem(BuildContext context,
        int index, String label, Color inactiveColor, String? avatarPath) {
@@ -1001,7 +1001,7 @@ index 97e67b34..8761072c 100644
    }
  }
 diff --git a/lib/pages/shared/selectors/account_selector.dart b/lib/pages/shared/selectors/account_selector.dart
-index 382b284f..4e72d1e2 100644
+index 382b284f..06f70c82 100644
 --- a/lib/pages/shared/selectors/account_selector.dart
 +++ b/lib/pages/shared/selectors/account_selector.dart
 @@ -1,3 +1,4 @@
@@ -1010,11 +1010,11 @@ index 382b284f..4e72d1e2 100644
  import '../../../utils/currencies.dart';
  import 'package:flutter/material.dart';
 @@ -22,6 +23,7 @@ class AccountSelector extends ConsumerStatefulWidget {
- 
+
    /// Full searchable V4 picker; the original chip consumers keep their layout.
    final bool expandedPicker;
 +  final ValueChanged<Account>? onSettlement;
- 
+
    /// v30 多币种:按币种过滤可选账户(记账币种优先联动,选 JPY → 只显示 JPY
    /// 账户)。null = 账本本位币(旧行为)。变更时列表自动重载。
 @@ -40,6 +42,7 @@ class AccountSelector extends ConsumerStatefulWidget {
@@ -1023,53 +1023,209 @@ index 382b284f..4e72d1e2 100644
      this.expandedPicker = false,
 +    this.onSettlement,
    });
- 
+
    @override
-@@ -105,6 +108,11 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+@@ -48,6 +51,8 @@ class AccountSelector extends ConsumerStatefulWidget {
+
+ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+   List<Account> _accounts = [];
++  List<dynamic> _groups = [];
++  final Map<String, List<Account>> _groupChoices = {};
+   List<int> _lruOrder = [];
+   final Map<int, double> _balances = {};
+   late LRUCache _lruCache;
+@@ -105,6 +110,20 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
                a.currency.toUpperCase() == wanted && isTradableType(a.type))
            .toList();
- 
+
 +      if (widget.onSettlement != null && widget.expandedPicker) {
-+        accounts.addAll(allAccounts.where((a) => !a.hidden && a.id > 0 && plus.eligibleCard(
-+          type: a.type, currency: a.currency, original: wanted, base: ledger.currency,
-+          identity: a.syncId, personal: ledger.type == 'personal' && !ledger.isShared && ledger.memberCount == 1)));
++        accounts.addAll(allAccounts.where((a) =>
++            !a.hidden &&
++            a.id > 0 &&
++            plus.eligibleCard(
++                type: a.type,
++                currency: a.currency,
++                original: wanted,
++                base: ledger.currency,
++                identity: a.syncId,
++                personal: ledger.type == 'personal' &&
++                    !ledger.isShared &&
++                    ledger.memberCount == 1)));
 +      }
        // 账户隐藏(#240)E1 钉住:above 的 filterAccountsForLedger 已排除隐藏
        // 账户;若调用方传了 pinnedAccountId 且它因隐藏被排除,补回候选(带
        // hidden=true,chip 渲染时打灰标)。账户不存在或本就未隐藏则不处理。
-@@ -183,6 +191,11 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
- 
+@@ -116,12 +135,51 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+         }
+       }
+
++      if (widget.expandedPicker && plus.features.value.currency) {
++        try {
++          final stored = await plus.GroupStore.open().then((v) => v.read());
++          _groupChoices.clear();
++          final covered = <int>{};
++          for (final g in stored) {
++            final children = <Account>[];
++            for (final link in g.links.entries) {
++              final child =
++                  accounts.firstWhereOrNull((a) => a.syncId == link.value);
++              if (child != null) {
++                children.add(child);
++                covered.add(child.id);
++              }
++            }
++            if (children.isNotEmpty) _groupChoices[g.id] = children;
++          }
++          _groups = [
++            for (final g in stored)
++              if (_groupChoices.containsKey(g.id)) g
++          ];
++          accounts = [
++            for (final a in accounts)
++              if (!covered.contains(a.id) ||
++                  !_groupChoices.values
++                      .any((xs) => xs.any((x) => x.id == a.id)))
++                a
++          ];
++        } catch (_) {
++          _groups = [];
++          _groupChoices.clear();
++        }
++      }
+       if (widget.expandedPicker) {
+         _balances.clear();
+         for (final account in accounts.where((a) => a.id >= 0)) {
+           _balances[account.id] =
+               (await repo.getAccountStats(account.id)).balance;
+         }
++        for (final children in _groupChoices.values) {
++          for (final account in children.where((a) => a.id >= 0)) {
++            _balances[account.id] =
++                (await repo.getAccountStats(account.id)).balance;
++          }
++        }
+       }
+       // 获取 LRU 排序
+       final lruOrder = await _lruCache.getOrderedIds();
+@@ -181,8 +239,52 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+     return sorted;
+   }
+
++  Future<void> _showGroupAccounts(BuildContext context, String groupId) async {
++    final group = _groups.firstWhereOrNull((g) => g.id == groupId);
++    final children = _groupChoices[groupId] ?? const <Account>[];
++    if (group == null || children.isEmpty) return;
++    await showModalBottomSheet<void>(
++      context: context,
++      isScrollControlled: true,
++      useSafeArea: true,
++      builder: (sheetContext) => Padding(
++        padding: const EdgeInsets.all(16),
++        child: BeeAccountPicker(
++          accounts: [
++            for (final a in children)
++              BeeAccountChoice(
++                  id: '${a.id}',
++                  name: a.name,
++                  currency: a.currency,
++                  balance: ref.read(hideAmountsProvider)
++                      ? '••••'
++                      : '${getCurrencySymbol(a.currency)}${_balances[a.id]?.toStringAsFixed(2) ?? ''}',
++                  detail: getAccountTypeLabel(context, a.type),
++                  icon: AccountTypeIcon(type: a.type, size: 24)),
++          ],
++          currency: widget.filterCurrency ?? '',
++          selected: widget.selectedAccountId?.toString(),
++          searchLabel: AppLocalizations.of(context).commonSearch,
++          emptyLabel: AppLocalizations.of(context).accountsEmptyMessage,
++          unsetLabel: AppLocalizations.of(context).accountNone,
++          onSelected: (id) {
++            Navigator.pop(sheetContext);
++            _onAccountTap(id == null ? null : int.parse(id));
++          },
++        ),
++      ),
++    );
++  }
++
    void _onAccountTap(int? accountId) {
      logger.debug('AccountSelector', '点击账户: $accountId, 当前LRU顺序: $_lruOrder');
 +    final chosen = _accounts.firstWhereOrNull((a) => a.id == accountId);
-+    if (chosen != null && widget.onSettlement != null && chosen.currency != widget.filterCurrency) {
++    if (chosen != null &&
++        widget.onSettlement != null &&
++        chosen.currency != widget.filterCurrency) {
 +      if (!chosen.hidden) widget.onSettlement!(chosen);
 +      return;
 +    }
      widget.onAccountSelected(accountId);
- 
+
      // 只记录使用，不立即更新排序（下次加载时才生效）
-@@ -212,6 +225,7 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+@@ -212,23 +314,37 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
            onSelected: (_) {});
      }
- 
+
 +    final mask = ref.watch(hideAmountsProvider);
      final sortedAccounts = _getSortedAccounts();
      if (widget.expandedPicker) {
        final l10n = AppLocalizations.of(context);
-@@ -219,9 +233,10 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
-           accounts: sortedAccounts
-               .map((a) => BeeAccountChoice(
-                   id: '${a.id}',
+       return BeeAccountPicker(
+-          accounts: sortedAccounts
+-              .map((a) => BeeAccountChoice(
+-                  id: '${a.id}',
 -                  name: a.name,
-+                  name: widget.onSettlement != null && a.currency != widget.filterCurrency
-+                      ? '${a.name} · ${a.currency} ${plus.tr(context, "结算", "settlement", "結算")}' : a.name,
-                   currency: a.currency,
+-                  currency: a.currency,
 -                  balance: _balances.containsKey(a.id)
-+                  balance: mask ? '••••' : _balances.containsKey(a.id)
-                       ? '${getCurrencySymbol(a.currency)}${_balances[a.id]!.toStringAsFixed(2)}'
-                       : '',
-                   detail: a.hidden
+-                      ? '${getCurrencySymbol(a.currency)}${_balances[a.id]!.toStringAsFixed(2)}'
+-                      : '',
+-                  detail: a.hidden
+-                      ? l10n.accountHiddenTag
+-                      : getAccountTypeLabel(context, a.type),
+-                  icon: AccountTypeIcon(type: a.type, size: 24)))
+-              .toList(),
++          accounts: [
++            for (final g in _groups)
++              BeeAccountChoice(
++                  id: 'group:${g.id}',
++                  name: g.name,
++                  currency: widget.filterCurrency ?? '',
++                  balance: '',
++                  detail: '多币种账户',
++                  icon: AccountTypeIcon(type: 'bank_card', size: 24)),
++            ...sortedAccounts.map((a) => BeeAccountChoice(
++                id: '${a.id}',
++                name: widget.onSettlement != null &&
++                        a.currency != widget.filterCurrency
++                    ? '${a.name} · ${a.currency} ${plus.tr(context, "结算", "settlement", "結算")}'
++                    : a.name,
++                currency: a.currency,
++                balance: mask
++                    ? '••••'
++                    : _balances.containsKey(a.id)
++                        ? '${getCurrencySymbol(a.currency)}${_balances[a.id]!.toStringAsFixed(2)}'
++                        : '',
++                detail: a.hidden
++                    ? l10n.accountHiddenTag
++                    : getAccountTypeLabel(context, a.type),
++                icon: AccountTypeIcon(type: a.type, size: 24))),
++          ],
+           currency: widget.filterCurrency ?? '',
+           // All filtering and historical pinning has already happened above.
+           filterByCurrency: false,
+@@ -236,7 +352,13 @@ class _AccountSelectorState extends ConsumerState<AccountSelector> {
+           searchLabel: l10n.commonSearch,
+           emptyLabel: l10n.accountsEmptyMessage,
+           unsetLabel: l10n.accountNone,
+-          onSelected: (id) => _onAccountTap(id == null ? null : int.parse(id)));
++          onSelected: (id) {
++            if (id != null && id.startsWith('group:')) {
++              _showGroupAccounts(context, id.substring(6));
++              return;
++            }
++            _onAccountTap(id == null ? null : int.parse(id));
++          });
+     }
+     final l10n = AppLocalizations.of(context);
+     return BeeAccountStrip(
 diff --git a/lib/pages/shared/transactions/bindings/transaction_tile.dart b/lib/pages/shared/transactions/bindings/transaction_tile.dart
 index 8d930d43..f5a33482 100644
 --- a/lib/pages/shared/transactions/bindings/transaction_tile.dart
@@ -1127,7 +1283,7 @@ index a9b6dbe1..9073a5ac 100644
 @@ -1,3 +1,4 @@
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
  import 'dart:io';
- 
+
  import '../../../../utils/account_type_utils.dart';
 @@ -79,6 +80,11 @@ class _TransactionDetailControlsState
          _refresh();
@@ -1182,7 +1338,7 @@ index 59ca9a31..d1063fff 100644
  import 'package:intl/intl.dart';
 @@ -399,6 +400,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
    bool _excludeFromBudget = false;
- 
+
    // v30 交易级多币种(L7 自动探测 + L12 无账户手选)
 +  plus.CardCharge? _charge;
    String? _pickedCurrency; // 无账户时手选的币种;null = 本位币
@@ -1215,7 +1371,7 @@ index 59ca9a31..d1063fff 100644
 +          ref.watch(hideAmountsProvider), widget.transactionKind == 'income'),
 +        isError: rateMissing, onTap: _editRate);
 +    }
- 
+
      if (widget.cardLayout) {
        return RecordingConversionSummary(
 @@ -763,8 +774,41 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
@@ -1349,12 +1505,12 @@ index 760989c9..2939d923 100644
  import 'package:flutter/material.dart';
  import 'package:flutter_riverpod/flutter_riverpod.dart';
 @@ -66,6 +67,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
- 
+
    @override
    Widget build(BuildContext context) {
 +    final mask = ref.watch(hideAmountsProvider);
      final l10n = AppLocalizations.of(context);
- 
+
      if (widget.useV4) {
 @@ -87,7 +89,7 @@ class _NotePickerDialogState extends ConsumerState<NotePickerDialog> {
                                    children: _notes
@@ -1426,7 +1582,7 @@ index b6049ed3..1d1a60c8 100644
 @@ -1,3 +1,4 @@
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
  import 'dart:async';
- 
+
  import '../shared/scaffold/widgets/page_scaffold.dart';
 @@ -175,6 +176,15 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
          ? 4
@@ -1495,7 +1651,7 @@ index 4fc07fe1..4864e576 100644
 +++ b/pubspec.yaml
 @@ -7,6 +7,8 @@ environment:
    sdk: ^3.6.0
- 
+
  dependencies:
 +  beecount_adapter:
 +    path: ../../packages/beecount_adapter
