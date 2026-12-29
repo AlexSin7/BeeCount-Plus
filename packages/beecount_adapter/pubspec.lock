@@ -261,6 +261,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.8"
+  plugin_shared_credit:
+    dependency: "direct main"
+    description:
+      path: "../plugin_shared_credit"
+      relative: true
+    source: path
+    version: "0.1.0"
   shared_preferences:
     dependency: "direct main"
     description:

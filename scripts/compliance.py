@@ -80,7 +80,7 @@ def inventory():
     inputs = {'upstream/BeeCount/pubspec.lock': original('pubspec.lock')}
     for file in sorted(ROOT.glob('packages/*/pubspec.lock')):
         inputs[file.relative_to(ROOT).as_posix()] = file.read_bytes()
-    require(len(inputs) == 5, '缺少包锁文件或新增包未审核')
+    require(set(inputs) == {'upstream/BeeCount/pubspec.lock', *('packages/' + name + '/pubspec.lock' for name in ('plugin_core','plugin_multi_currency','plugin_adaptive_layout','plugin_shared_credit','beecount_adapter'))}, '缺少包锁文件或新增包未审核')
     for source, data in inputs.items():
         rows = re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|^sdks:|\Z)', data.decode(), re.M | re.S)
         require(rows, '无法读取 ' + source)

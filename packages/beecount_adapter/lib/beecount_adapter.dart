@@ -95,13 +95,29 @@ class _PlusSettingsState extends State<PlusSettings> {
                   value: f.currency,
                   onChanged: busy
                       ? null
-                      : (v) => update(Flags(currency: v, layout: f.layout))),
+                      : (v) => update(Flags(
+                          currency: v,
+                          layout: f.layout,
+                          sharedCredit: f.sharedCredit))),
               SwitchListTile(
                   title: Text(tr(context, '自适应布局', 'Adaptive layout', '自適應佈局')),
                   value: f.layout,
                   onChanged: busy
                       ? null
-                      : (v) => update(Flags(currency: f.currency, layout: v)))
+                      : (v) => update(Flags(
+                          currency: f.currency,
+                          layout: v,
+                          sharedCredit: f.sharedCredit))),
+              SwitchListTile(
+                  title: Text(tr(
+                      context, '信用卡共享额度', 'Shared credit limits', '信用卡共用額度')),
+                  value: f.sharedCredit,
+                  onChanged: busy
+                      ? null
+                      : (v) => update(Flags(
+                          currency: f.currency,
+                          layout: f.layout,
+                          sharedCredit: v)))
             ])));
   }
 }

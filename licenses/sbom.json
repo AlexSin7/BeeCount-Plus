@@ -1379,6 +1379,12 @@
     },
     {
       "ecosystem": "pub",
+      "name": "plugin_shared_credit",
+      "version": "0.1.0",
+      "source": "path"
+    },
+    {
+      "ecosystem": "pub",
       "name": "pointycastle",
       "version": "3.9.1",
       "source": "hosted"
