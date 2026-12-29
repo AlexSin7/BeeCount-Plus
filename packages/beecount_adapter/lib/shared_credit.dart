@@ -162,9 +162,15 @@ class _CreditEditorState extends State<CreditEditor> {
           : creditText(code, widget.group!.limitMinor, grouped: false));
   late final members = <String>{...?widget.group?.accountSyncIds};
   final left = GlobalKey(), right = GlobalKey();
+  final scroll = ScrollController(keepScrollOffset: true);
+  final secondScroll = ScrollController(keepScrollOffset: true);
+  late bool mask = widget.hidden && widget.group != null;
+
   bool saving = false;
   @override
   void dispose() {
+    scroll.dispose();
+    secondScroll.dispose();
     name.dispose();
     amount.dispose();
     super.dispose();
@@ -218,8 +224,12 @@ class _CreditEditorState extends State<CreditEditor> {
                           });
                       }
                     }),
-          ui.field(const Key('credit-limit'),
-              t('授信总额度', 'Shared limit', '授信總額度'), amount, code, null, null),
+          if (mask)
+            ui.row(t('授信总额度', 'Shared limit', '授信總額度'), '••••', 'EyeOff',
+                () => setState(() => mask = false), null, false)
+          else
+            ui.field(const Key('credit-limit'),
+                t('授信总额度', 'Shared limit', '授信總額度'), amount, code, null, null),
         ]));
     final rows = KeyedSubtree(
         key: right,
@@ -243,6 +253,14 @@ class _CreditEditorState extends State<CreditEditor> {
                 'No eligible cards. You can save the group first.',
                 '尚無可關聯的同幣別信用卡，可先儲存額度組。'))
         ]));
+    Widget pane(ScrollController controller, List<Widget> children) =>
+        SingleChildScrollView(
+            controller: controller,
+            padding: EdgeInsets.fromLTRB(
+                17, 8, 17, 24 + MediaQuery.paddingOf(context).bottom),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children));
     return ui.page(title, LayoutBuilder(builder: (c, b) {
       if (widget.fixed != null) return ui.body([fields]);
       if (features.value.layout &&
@@ -250,10 +268,10 @@ class _CreditEditorState extends State<CreditEditor> {
           b.maxHeight >= 320 &&
           MediaQuery.textScalerOf(c).scale(16) <= 21)
         return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: ui.body([fields])),
-          Expanded(child: ui.body([rows]))
+          Expanded(child: pane(scroll, [fields])),
+          Expanded(child: pane(secondScroll, [rows]))
         ]);
-      return ui.body([fields, rows]);
+      return pane(scroll, [fields, const SizedBox(height: 12), rows]);
     }),
         ui.save(saving
             ? null
@@ -290,6 +308,17 @@ class _CreditEditorState extends State<CreditEditor> {
               }));
   }
 }
+
+Widget _creditLine(BuildContext context, String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          Text(label, style: TextStyle(color: Theme.of(context).hintColor)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600))
+        ]));
 
 class CreditPanel extends StatelessWidget {
   final CreditGroup group;
@@ -328,9 +357,9 @@ class CreditPanel extends StatelessWidget {
                 ? Theme.of(context).colorScheme.error
                 : null),
       const SizedBox(height: 8),
-      Text('${t("授信总额", "Limit", "授信總額")}   ${money(g.limitMinor)}'),
+      _creditLine(context, t('授信总额', 'Limit', '授信總額'), money(g.limitMinor)),
       if (totals != null) ...[
-        Text('${t("共享已用", "Used", "共用已用")}   ${money(totals.used)}'),
+        _creditLine(context, t('共享已用', 'Used', '共用已用'), money(totals.used)),
         if (own != null) ...[
           Text('${t("本卡已用", "This card", "本卡已用")}   ${money(own)}'),
           Text(
@@ -460,9 +489,16 @@ class _CreditManagerState extends State<CreditManager> {
       if (!next.any((v) => packCredit([v]) == packCredit([g]))) next.add(g);
     }
     packCredit(next);
+    if (before != null && next.length == before.length) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(t('无需重复导入', 'Already imported', '無需重複匯入'))));
+      return;
+    }
     checkMembers(next, widget.view.cards);
     if (!await ui.warn(context, title,
         t('合并已核验的共享额度组？', 'Merge verified groups?', '合併已核驗的共用額度組？'))) return;
+    if (!mounted) return;
+    checkMembers(next, widget.view.cards);
     if (before != null) {
       await ctl.save(before, next);
     } else {
@@ -511,7 +547,7 @@ class _CreditManagerState extends State<CreditManager> {
                     for (final item in groups)
                       ui.section([
                         ui.row(
-                            '${item.name} · ${item.accountSyncIds.length}',
+                            '${item.name} · ${item.accountSyncIds.length} ${t("张卡", "cards", "張卡")}',
                             creditMoney(
                                 item, item.limitMinor, widget.view.hidden),
                             'CreditCard',
@@ -582,15 +618,17 @@ class _CreditManagerState extends State<CreditManager> {
                           true)
                     ])
                   ]));
-              return Row(children: [
-                Expanded(
-                    flex: wide ? 4 : 0,
-                    child: Offstage(
-                        offstage: !wide,
-                        child: SizedBox(
-                            width: wide ? null : b.maxWidth, child: menu))),
-                Expanded(flex: 6, child: detail)
-              ]);
+              return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                        flex: wide ? 4 : 0,
+                        child: Offstage(
+                            offstage: !wide,
+                            child: SizedBox(
+                                width: wide ? null : b.maxWidth, child: menu))),
+                    Expanded(flex: 6, child: detail)
+                  ]);
             })),
         [
           if (groups != null)

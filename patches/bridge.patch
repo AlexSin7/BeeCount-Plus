@@ -306,7 +306,7 @@ index bf7ca355..c46ef62b 100644
                                      label: l.creditLimit,
                                      hint: l.creditLimitHint,
 diff --git a/lib/pages/account/accounts_page.dart b/lib/pages/account/accounts_page.dart
-index 6228e119..0b5d34a6 100644
+index 6228e119..c9be2ae1 100644
 --- a/lib/pages/account/accounts_page.dart
 +++ b/lib/pages/account/accounts_page.dart
 @@ -1,3 +1,7 @@
@@ -441,7 +441,7 @@ index 6228e119..0b5d34a6 100644
            ]),
 -      Expanded(child: _buildAccountsBody(context)),
 +      Expanded(child: plus.AssetHub(
-+        accounts: [for (final a in visible ?? <db.Account>[]) if (a.syncId != null && counts[a.syncId] == 1 && isTradableType(a.type))
++        accounts: [for (final a in visible ?? <db.Account>[]) if (a.syncId != null && counts[a.syncId] == 1 && isTradableType(a.type) && !(creditEnabled(ref) && a.type=='credit_card' && ref.watch(creditProvider).owner(a.syncId)!=null))
 +          (id: a.syncId!, code: a.currency, label: a.name, balance: plus.balanceOf(a.currency,stats?[a.id]?.balance))],
 +        hidden: ref.watch(hideAmountsProvider),
 +        prices: {if (rates != null) for (final r in rates.entries) r.key:r.value.rate, ref.watch(baseCurrencyProvider):'1'},
@@ -485,19 +485,82 @@ index 40a97e8c..80ae5069 100644
        }
      }
    }
+diff --git a/lib/pages/account/detail/widgets/account_detail_sections.dart b/lib/pages/account/detail/widgets/account_detail_sections.dart
+index 5274ae39..95da52aa 100644
+--- a/lib/pages/account/detail/widgets/account_detail_sections.dart
++++ b/lib/pages/account/detail/widgets/account_detail_sections.dart
+@@ -1,3 +1,5 @@
++import 'package:beecount_adapter/beecount_adapter.dart' as plus;
++import '../../shared_credit_bridge.dart';
+ import 'package:beecount_business_ui/beecount_business_ui.dart';
+ import 'package:beecount_ui/beecount_ui.dart';
+ import 'package:flutter/material.dart';
+@@ -266,7 +268,11 @@ class _CreditAccountDetailSummaryState
+         : '${getAccountTypeLabel(context, account.type)} · ${account.currency}';
+
+     final debt = amounts.debt;
+-    final available = amounts.estimatedAvailable;
++    final pool=account.id>0 && creditEnabled(ref)?ref.watch(creditProvider):null;
++    final group=pool?.owner(account.syncId);
++    final pending=pool!=null && pool.groups==null;
++    final standalone=group==null&&!pending;
++    final available = standalone ? amounts.estimatedAvailable : null;
+     final fallbackAmount = amounts.overpayment > 0 ? amounts.overpayment : debt;
+     final fallbackLabel = amounts.overpayment > 0
+         ? l.creditCardOverpayment
+@@ -537,9 +543,14 @@ class _CreditAccountDetailSummaryState
+           widget.actions!,
+         ],
+         const SizedBox(height: 12),
++        if(pending)Text(plus.creditCheck(context)),
++        if(group!=null)...[
++          plus.CreditPanel(group:group,view:creditView(ref),style:accountStyle,card:account.syncId,open:()=>openCredit(context,group.id)),
++          const SizedBox(height:12),
++        ],
+         BeeCreditSecondaryCard(
+           key: ValueKey('credit-secondary-card-${account.id}'),
+-          title: account.creditLimit != null
++          title: standalone && account.creditLimit != null
+               ? l.creditDetailLimitAndAccount
+               : l.creditDetailAccountInfo,
+           expanded: _secondaryExpanded,
+@@ -550,8 +561,8 @@ class _CreditAccountDetailSummaryState
+           usageColor: usageColor,
+           hidden: widget.hidden,
+           creditLimitLabel:
+-              account.creditLimit != null ? l.creditLimit : null,
+-          creditLimitValue: account.creditLimit != null
++              standalone && account.creditLimit != null ? l.creditLimit : null,
++          creditLimitValue: standalone && account.creditLimit != null
+               ? money(account.creditLimit!)
+               : null,
+           availableLabel: available != null ? l.creditAvailable : null,
+@@ -559,7 +570,7 @@ class _CreditAccountDetailSummaryState
+           detailRows: detailRows,
+           conversion: widget.conversion,
+           properties: widget.properties,
+-          footnote: account.creditLimit != null || hasStatement
++          footnote: standalone && account.creditLimit != null || hasStatement
+               ? l.creditDetailEstimateFootnote
+               : null,
+         ),
 diff --git a/lib/pages/account/edit/bindings/account_edit_actions.dart b/lib/pages/account/edit/bindings/account_edit_actions.dart
-index d4ee237e..655c8861 100644
+index d4ee237e..de2ed868 100644
 --- a/lib/pages/account/edit/bindings/account_edit_actions.dart
 +++ b/lib/pages/account/edit/bindings/account_edit_actions.dart
-@@ -1,6 +1,27 @@
+@@ -1,6 +1,31 @@
  part of '../../account_edit_page.dart';
 
  mixin _AccountEditActions on ConsumerState<AccountEditPage> {
 +  final _creditDraft=plus.CreditDraft();
 +  Future<void> _chooseCredit(bool enabled,plus.CreditController ctl)async{
++    if(enabled && widget.account!=null && (widget.account!.id<=0 || widget.account!.syncId?.trim().isNotEmpty!=true)){
++      await _accountInfo(plus.creditCheck(context));return;
++    }
 +    final ui=accountStyle(context);
 +    final before=ctl.groups!;
 +    final existing=_creditDraft.current(ctl,widget.account?.syncId);
++    if(existing!=null&&existing.currency!=_selectedCurrency&&enabled){await _accountInfo(plus.creditCheck(context));return;}
 +    plus.CreditGroup? chosen;
 +    if(enabled){
 +      final create=plus.tr(context,'新建共享额度组','New credit group','新增共用額度組');
@@ -517,7 +580,18 @@ index d4ee237e..655c8861 100644
    final _formKey = GlobalKey<FormState>();
    late final TextEditingController _nameController;
    late final TextEditingController _initialBalanceController;
-@@ -304,6 +325,11 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+@@ -247,6 +272,10 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+
+   /// 切换账户类型：复用旧逻辑——离开信用卡/银行卡时清空对应字段。
+   void _selectType(String type) {
++    if (plus.features.value.sharedCredit && _selectedType=='credit_card' && type!=_selectedType &&
++        _creditDraft.current(ref.read(creditProvider),widget.account?.syncId)!=null){
++      showBeeToast(context,plus.tr(context,'请先切回独立额度','Switch to an individual limit first','請先切回獨立額度'),tone:BeeTone.warning);return;
++    }
+     setState(() {
+       final oldType = _selectedType;
+       if (oldType != type &&
+@@ -304,6 +333,11 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
 
      try {
        final repo = ref.read(repositoryProvider);
@@ -529,7 +603,7 @@ index d4ee237e..655c8861 100644
        final name = _nameController.text.trim();
        final accounts = await repo.getAllAccounts();
        if (!mounted) return;
-@@ -333,7 +359,7 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+@@ -333,7 +367,7 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
        // 信用卡字段
        final isCreditCard = _selectedType == 'credit_card';
        final creditLimitText = _creditLimitController.text.trim();
@@ -538,7 +612,7 @@ index d4ee237e..655c8861 100644
            ? double.parse(creditLimitText)
            : null;
 
-@@ -487,6 +513,7 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+@@ -487,6 +521,7 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
            note: noteText.isNotEmpty ? noteText : null,
          );
 
@@ -546,7 +620,7 @@ index d4ee237e..655c8861 100644
          // 保存还款提醒与账单日归属设置；若并发后台同步已在落盘前冻结/推送
          // create change，补记一次 account update change 保证最新归属偏好上传。
          if (isCreditCard) {
-@@ -512,6 +539,18 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+@@ -512,6 +547,18 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
          }
        }
 
@@ -565,6 +639,21 @@ index d4ee237e..655c8861 100644
        // 触发账本同步(后台异步,不阻塞页面关闭)
        if (mounted) {
          PostProcessor.sync(ref, ledgerId: widget.ledgerId);
+@@ -667,7 +714,13 @@ mixin _AccountEditActions on ConsumerState<AccountEditPage> {
+           selected: _selectedCurrency,
+           primaryColor: ref.read(primaryColorProvider),
+           title: AppLocalizations.of(context).ledgersSelectCurrency);
+-      if (mounted && picked != null) setState(() => _selectedCurrency = picked);
++      if (mounted && picked != null) {
++        if (plus.features.value.sharedCredit && _selectedType=='credit_card' && picked!=_selectedCurrency &&
++            _creditDraft.current(ref.read(creditProvider),widget.account?.syncId)!=null){
++          await _accountInfo(plus.tr(context,'请先切回独立额度再更换币种','Switch to an individual limit before changing currency','請先切回獨立額度再更換幣別'));return;
++        }
++        setState(() => _selectedCurrency = picked);
++      }
+     } catch (error) {
+       if (mounted) {
+         showBeeToast(
 diff --git a/lib/pages/account/overview/bindings/account_overview.dart b/lib/pages/account/overview/bindings/account_overview.dart
 index 927a9bc2..e533b2ab 100644
 --- a/lib/pages/account/overview/bindings/account_overview.dart
@@ -685,15 +774,16 @@ index 61c6c57f..56393f4a 100644
                            leading: const BeeLineIcon('Plus'),
                            onTap: () => next(
 diff --git a/lib/pages/account/overview/widgets/account_sections.dart b/lib/pages/account/overview/widgets/account_sections.dart
-index d7b43a01..67f82680 100644
+index d7b43a01..937156e0 100644
 --- a/lib/pages/account/overview/widgets/account_sections.dart
 +++ b/lib/pages/account/overview/widgets/account_sections.dart
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import '../../shared_credit_bridge.dart';
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
  import '../../../../utils/format_utils.dart';
  import 'package:beecount_ui/beecount_ui.dart';
  import 'package:beecount_business_ui/beecount_business_ui.dart';
-@@ -126,6 +127,7 @@ class AccountCardDisplayData {
+@@ -126,6 +128,7 @@ class AccountCardDisplayData {
 
  class AccountTypeGroupBinding extends ConsumerStatefulWidget {
    final String type;
@@ -701,7 +791,7 @@ index d7b43a01..67f82680 100644
    final List<db.Account> accounts;
    final bool compact;
    final Color primaryColor;
-@@ -140,6 +142,7 @@ class AccountTypeGroupBinding extends ConsumerStatefulWidget {
+@@ -140,6 +143,7 @@ class AccountTypeGroupBinding extends ConsumerStatefulWidget {
    const AccountTypeGroupBinding({
      super.key,
      this.compact = false,
@@ -709,7 +799,7 @@ index d7b43a01..67f82680 100644
      required this.type,
      required this.accounts,
      required this.primaryColor,
-@@ -167,10 +170,11 @@ class _AccountTypeGroupState extends ConsumerState<AccountTypeGroupBinding> {
+@@ -167,10 +171,11 @@ class _AccountTypeGroupState extends ConsumerState<AccountTypeGroupBinding> {
      if (widget.compact) {
        return BeeAssetTypeGroup(
            title: getAccountTypeLabel(context, widget.type),
@@ -722,16 +812,55 @@ index d7b43a01..67f82680 100644
              for (final account in widget.accounts)
                AccountCardBinding(
                    key: ValueKey(account.id),
-@@ -579,7 +583,7 @@ class AccountCardBinding extends ConsumerWidget {
+@@ -413,7 +418,7 @@ class AccountCardBinding extends ConsumerWidget {
+
+     if (compact) {
+       return _compactRow(
+-          context, display ?? AccountCardDisplayData.watch(ref), l10n);
++          context, display ?? AccountCardDisplayData.watch(ref), l10n,ref);
+     }
+     final hidden = ref.watch(hideAmountsProvider);
+     return Padding(
+@@ -484,7 +489,11 @@ class AccountCardBinding extends ConsumerWidget {
+   }
+
+   Widget _compactRow(BuildContext context, AccountCardDisplayData display,
+-      AppLocalizations l) {
++      AppLocalizations l,WidgetRef ref) {
++    final pool=account.type=='credit_card' && account.id>0 && creditEnabled(ref)?ref.watch(creditProvider):null;
++    final group=pool?.owner(account.syncId);
++    final shared=group!=null || (pool!=null && pool.groups==null);
++    final totals=group==null ? null : plus.CreditTotals.calculate(group,creditView(ref).cards);
+     final hidden = display.hidden;
+     final compactMoney = display.compactMoney;
+     final base = display.base;
+@@ -579,9 +588,9 @@ class AccountCardBinding extends ConsumerWidget {
            account.note?.isNotEmpty == true)
          account.note!
      ].join(' · ');
 -    return BeeCompactAccountRow(
 +    return plus.AssetHighlight(id:(account.id,account.syncId),child:BeeCompactAccountRow(
          name: account.name,
-         subtitle: metadata,
+-        subtitle: metadata,
++        subtitle: [if(group!=null) '${plus.tr(context,"共享额度","Shared limit","共用額度")} · ${group.name}',if(metadata.isNotEmpty)metadata].join(' · '),
          amount: balance == null ? '—' : amount(balance),
-@@ -614,7 +618,7 @@ class AccountCardBinding extends ConsumerWidget {
+         hidden: hidden,
+         icon: AccountTypeIcon(type: account.type, size: 19),
+@@ -602,11 +611,11 @@ class AccountCardBinding extends ConsumerWidget {
+                     ? l.creditCardOverpayment
+                     : l.creditCardOwed)
+                 : null,
+-        progress: credit != null && (account.creditLimit ?? 0) > 0
++        progress: shared ? (hidden?null:totals?.progress) : credit != null && (account.creditLimit ?? 0) > 0
+             ? (credit.debt / account.creditLimit!).clamp(0.0, 1.0)
+             : null,
+         creditStatementBanner: statementBanner,
+-        creditLeft: credit?.estimatedAvailable != null
++        creditLeft: shared ? plus.creditSummary(context,totals,hidden) : credit?.estimatedAvailable != null
+             ? '${l.creditAvailable} ${amount(credit!.estimatedAvailable!)}'
+             : null,
+         creditRight: credit != null ? dates : null,
+@@ -614,7 +623,7 @@ class AccountCardBinding extends ConsumerWidget {
              creditMissingBillingDay || creditMissingPaymentDueDay,
          onRestore: onRestore,
          restoreLabel: l.accountRestore,
@@ -740,12 +869,23 @@ index d7b43a01..67f82680 100644
    }
  
    Widget _buildValuationStats(
+@@ -681,6 +690,10 @@ class AccountCardBinding extends ConsumerWidget {
+
+   Widget _buildCreditCardStats(
+       BuildContext context, WidgetRef ref, AppLocalizations l10n, bool isDark) {
++    final pool=account.id>0 && creditEnabled(ref)?ref.watch(creditProvider):null;
++    final group=pool?.owner(account.syncId);
++    if(pool!=null && pool.groups==null)return Text(plus.creditCheck(context));
++    if(group!=null)return plus.CreditPanel(group:group,view:creditView(ref),style:accountStyle,card:account.syncId,open:()=>openCredit(context,group.id));
+     final amounts =
+         CreditCardAmounts(stats!.balance, limit: account.creditLimit);
+     final used = amounts.debt;
 diff --git a/lib/pages/account/shared_credit_bridge.dart b/lib/pages/account/shared_credit_bridge.dart
 new file mode 100644
-index 00000000..3be50f3c
+index 00000000..a3190a8c
 --- /dev/null
 +++ b/lib/pages/account/shared_credit_bridge.dart
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,191 @@
 +import 'dart:async';
 +import 'package:beecount_adapter/beecount_adapter.dart' as plus;
 +import 'package:beecount_ui/beecount_ui.dart';
@@ -776,8 +916,20 @@ index 00000000..3be50f3c
 +}
 +
 +plus.CreditView creditView(WidgetRef ref) {
-+  final accounts = ref.watch(allAccountsStreamProvider).asData?.value;
++  final stream = ref.watch(allAccountsStreamProvider);
++  final accounts =
++      stream.isLoading || stream.hasError ? null : stream.asData?.value;
 +  final stats = ref.watch(allAccountStatsProvider);
++  final seen = <String>{};
++  final duplicate = <String>{};
++  if (accounts != null) {
++    for (final a in accounts) {
++      final id = a.syncId;
++      if (id != null && !seen.add(id)) {
++        duplicate.add(id);
++      }
++    }
++  }
 +  final values = stats.isLoading || stats.hasError ? null : stats.asData?.value;
 +  return (
 +    hidden: ref.watch(hideAmountsProvider),
@@ -786,7 +938,8 @@ index 00000000..3be50f3c
 +        for (final a in accounts)
 +          if (a.id > 0 &&
 +              a.syncId != null &&
-+              a.syncId!.isNotEmpty &&
++              a.syncId!.trim().isNotEmpty &&
++              !duplicate.contains(a.syncId) &&
 +              a.type == 'credit_card')
 +            (
 +              id: a.syncId!,

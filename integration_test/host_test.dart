@@ -231,12 +231,84 @@ void main() {
       expect((await read()).single.accountSyncIds,
           containsAll([alpha.syncId, beta.syncId]));
       expect((await repo.getAccount(id))!.creditLimit, 23000);
+      await tap(find.text('detail'));
+      expect(find.textContaining('40,000.00'), findsWidgets);
+      expect(find.textContaining('This card   CNY 8,000.00'), findsOneWidget);
+      expect(find.textContaining('Other cards   CNY 2,000.00'), findsOneWidget);
+      Future<void> refresh() async {
+        scope.read(statsRefreshProvider.notifier).state++;
+        await wait();
+      }
+
+      final expense = await repo.addTransaction(
+          ledgerId: 1,
+          type: 'expense',
+          amount: 1000,
+          accountId: id,
+          happenedAt: DateTime(2026, 12, 23));
+      await refresh();
+      expect(find.textContaining('39,000.00'), findsWidgets);
+      await repo.updateTransaction(
+          id: expense, type: 'expense', amount: 500, accountId: id);
+      await refresh();
+      expect(find.textContaining('39,500.00'), findsWidgets);
+      await repo.deleteTransaction(expense);
+      await refresh();
+      expect(find.textContaining('40,000.00'), findsWidgets);
+      await repo.setAccountHidden(beta.id, true);
+      await refresh();
+      expect(find.textContaining('40,000.00'), findsWidgets);
+      await repo.setAccountHidden(beta.id, false);
+      await refresh();
+      scope.read(hideAmountsProvider.notifier).state = true;
+      await wait();
+      expect(find.textContaining('40,000.00'), findsNothing);
+      expect(find.textContaining('50,000.00'), findsNothing);
+      scope.read(hideAmountsProvider.notifier).state = false;
+      await wait();
+      features.value = const Flags(layout: true);
+      await wait();
+      expect(find.byType(CreditPanel), findsNothing);
+      features.value = const Flags(layout: true, sharedCredit: true);
+      await wait();
+      expect(find.textContaining('40,000.00'), findsWidgets);
+      await tap(find.textContaining('Shared limit · Harbor'));
+      expect(find.byType(CreditManager), findsOneWidget);
+      await tap(find.byType(BackButton).first);
+      await tap(find.byType(BackButton).first);
       await tap(find.text('assets'));
+      final list = find
+          .descendant(
+              of: find.byType(AccountsPage), matching: find.byType(ListView))
+          .first;
+      for (int i = 0;
+          i < 5 && find.text('Beta').hitTestable().evaluate().isEmpty;
+          i++) {
+        await t.drag(list, const Offset(0, -240));
+        await wait();
+      }
+      final sharedRows = t
+          .widgetList<BeeCompactAccountRow>(find.byType(BeeCompactAccountRow))
+          .where((r) => r.name == 'Alpha' || r.name == 'Beta');
+      expect(sharedRows.length, 2);
+      for (final row in sharedRows) {
+        expect(row.creditLeft, contains('40,000.00'));
+        expect(row.progress, .2);
+      }
+      if (const bool.fromEnvironment('CREDIT_CAPTURE'))
+        await expectLater(
+            find.byType(AccountsPage), matchesGoldenFile('credit-list.png'));
+
       await tap(find.byTooltip(l.commonSettings));
       await tap(key('shared-credit-manager'));
       expect(find.byType(CreditManager), findsOneWidget);
       await tap(find.textContaining('Harbor').first);
       expect(find.textContaining('40,000.00'), findsWidgets);
+      t.view.physicalSize = const Size(951, 669);
+      await wait();
+      if (const bool.fromEnvironment('CREDIT_CAPTURE'))
+        await expectLater(
+            find.byType(CreditManager), matchesGoldenFile('credit-wide.png'));
       await tap(find.text('Edit limit and cards'));
       await t.enterText(key('credit-name'), 'Harbor updated');
       for (final width in [
