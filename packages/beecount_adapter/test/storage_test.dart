@@ -50,7 +50,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await initializePlus();
     await t.pumpWidget(const MaterialApp(home: PlusSettings()));
-    for (final i in [0, 1, 0, 1]) {
+    for (final i in [0, 1, 0, 1, 2, 0, 1, 0, 1, 2]) {
       await t.tap(find.byType(SwitchListTile).at(i));
       await t.pumpAndSettle();
       expect((await SharedPreferences.getInstance()).getInt('plus.flags'),
